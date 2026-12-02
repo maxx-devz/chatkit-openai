@@ -12,7 +12,7 @@
 .savedLabel{display:grid;gap:5px;font-size:10px;font-weight:650;color:#537365;min-width:0}.savedLabel select{width:220px;max-width:100%;min-width:0;border:1px solid #bdd8cb;border-radius:8px;background:#fff;padding:9px;color:#27543d;font:inherit;font-size:12px}
 .workspaceBody[hidden]{display:none}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:16px}
 .block{min-width:0;overflow:hidden;border:1px solid #d7e4ed;border-radius:12px;background:#fff;align-self:start;scroll-margin-top:105px;box-shadow:0 4px 14px #1c493b05}
-.block:only-child,.wide{grid-column:1/-1}.block:focus{outline:3px solid #77bc96;outline-offset:2px}
+.block:only-of-type,.wide{grid-column:1/-1}.block:focus{outline:3px solid #77bc96;outline-offset:2px}
 .blockHeader{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 17px;border-bottom:1px solid #edf2f6;background:#fff}
 .blockIcon{width:30px;height:30px;flex-basis:30px;border-radius:9px;background:#eff7fb;border-color:#d8e6f1;color:#126ca2}.blockIcon svg{width:17px;height:17px}
 .blockHeader h4{margin:4px 0 0;font-size:15px;line-height:1.45;overflow-wrap:anywhere;letter-spacing:-.01em}.blockType{font-size:9px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:#617f90}
@@ -56,3 +56,18 @@
 .metrics { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
 :is(.panel,.dialog) details summary { font-size:14px; }
 @media(max-width:760px) { .chart { padding:12px; } .chart svg text { font-size:13px; } }
+
+/* Full-width, non-data placeholder. A soft highlight sweeps left to right. */
+.outputSkeleton { min-width:0; color:#526b83; }
+.outputSkeleton p { margin:0 0 16px; font-size:14px; line-height:1.5; }
+.skeletonLayout { display:grid; min-width:0; gap:12px; }
+.skeletonShape { display:block; position:relative; min-width:0; overflow:hidden; border-radius:9px; background:#eaf0f4; }
+.skeletonShape::after { content:""; position:absolute; inset:0; transform:translateX(-100%); background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.76) 50%,transparent 80%); animation:outputShimmer 2s ease-in-out infinite; }
+.skeletonHeading { width:min(64%,300px); height:17px; }
+.skeletonLine { width:min(88%,580px); height:12px; }
+.skeletonMetrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.skeletonMetrics .skeletonShape { height:58px; }
+.skeletonChart { width:100%; height:132px; }
+.skeletonDesign { width:100%; height:220px; }
+@keyframes outputShimmer { 0% { transform:translateX(-100%); } 100% { transform:translateX(100%); } }
+@media(prefers-reduced-motion:reduce) { .skeletonShape::after { animation:none; } }

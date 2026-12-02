@@ -90,6 +90,17 @@ function addBlock(layout,id,replacesId="") {
   return {...layout,open:[id,...open].slice(0,MAX_OPEN),
     minimized:layout.minimized.filter(item=>item!==id&&item!==replacesId),collapsed:false,closed:false};
 }
+function OutputSkeleton({design}) {
+  return <div role="status" className={styles.outputSkeleton} data-output-loading>
+    <p>Preparing your saved block...</p>
+    <div className={styles.skeletonLayout} aria-hidden="true">
+      <span className={styles.skeletonShape+" "+styles.skeletonHeading}/>
+      <span className={styles.skeletonShape+" "+styles.skeletonLine}/>
+      {!design&&<div className={styles.skeletonMetrics}>{[0,1,2].map(i=><span key={i} className={styles.skeletonShape}/>)}</div>}
+      <span className={styles.skeletonShape+" "+(design?styles.skeletonDesign:styles.skeletonChart)}/>
+    </div>
+  </div>;
+}
 function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimize,onMaximize,onRestore,onClose}) {
   const [output,setOutput]=useState(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   const card=useRef(null),dialog=useRef(null);
@@ -116,10 +127,11 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
     card.current?.focus({preventScroll:true});
   },[focusToken,output,minimized,expanded]);
   const title=output?.title||metadata?.title||"Saved dashboard block";
+  const design=(output?.kind||metadata?.kind)==="html";
   const heading="dashboard-block-"+id;
   const header=full=><header className={styles.blockHeader}>
     <div className={styles.blockIdentity}><span className={styles.blockIcon}><ActionIcon name="chart"/></span>
-      <div><span className={styles.blockType}>{output?.kind==="html"?"Design preview":"Report & analytics"}</span><h4 id={heading+(full?"-expanded":"")}>{title}</h4></div></div>
+      <div><span className={styles.blockType}>{design?"Design preview":"Report & analytics"}</span><h4 id={heading+(full?"-expanded":"")}>{title}</h4></div></div>
     <div className={styles.controls} role="group" aria-label={title+" controls"}>
       <button type="button" aria-label={(minimized?"Expand ":"Minimize ")+title} title={minimized?"Expand block":"Minimize block"} onClick={onMinimize}><ActionIcon name={minimized?"maximize":"minimize"}/></button>
       <button type="button" aria-label={(full?"Restore ":"Maximize ")+title} title={full?"Restore size":"Maximize block"} onClick={full?onRestore:onMaximize}><ActionIcon name={full?"restore":"maximize"}/></button>
@@ -128,7 +140,7 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
   </header>;
   const body=<div className={styles.blockBody}>
     {error?<div role="alert" className={styles.error}>{error} <button type="button" onClick={()=>{setError("");setRetry(v=>v+1);}}>Retry block</button></div>
-      :!output?<p role="status" className={styles.loading}>Preparing your saved block...</p>
+      :!output?<OutputSkeleton design={design}/>
       :<>
         {output.kind==="report"?<Report content={output.content} outputId={id}/>:<>
           <p className={styles.hint}>Static design preview. Buttons and form fields are for display.</p>
@@ -141,7 +153,7 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
   </div>;
   return <>
     <article ref={card} tabIndex={-1} aria-labelledby={heading} data-output-id={id}
-      className={styles.block+((output?.kind==="html"||output?.content?.charts?.length>1)? " "+styles.wide:"")}>
+      className={styles.block+((design||output?.content?.charts?.length>1)? " "+styles.wide:"")}>
       {header(false)}
       {!minimized&&(expanded?<p className={styles.hint+" "+styles.expandedNote}>This block is open in the expanded view.</p>:body)}
       {minimized&&<p className={styles.minimizedNote}>Minimized <button type="button" onClick={onMinimize}>Expand block</button></p>}

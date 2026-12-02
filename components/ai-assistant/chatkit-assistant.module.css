@@ -105,3 +105,16 @@
   .conversationActions { opacity: 1; }
   .conversationNote { display: none; }
 }
+
+/* Native portal scrolling around the hosted ChatKit iframe. */
+.chatStage,.surface,.chatViewport,.chatFrame,.chat { overscroll-behavior-y:auto; }
+.chatViewport { position:relative; display:flex; flex-direction:column; flex:1 1 0; min-width:0; min-height:0; }
+.chatFrame { display:flex; flex-direction:column; flex:1 1 0; min-width:0; min-height:0; }
+.emptyChatSpace { flex:1 1 0; min-height:0; background:#fff; }
+.emptyViewport .chatFrame { flex:0 1 var(--chat-start-height,404px); }
+.scrollToggle { padding:7px 10px; border:1px solid #d5e2ee; border-radius:7px; background:#fff; color:#395a78; font:inherit; font-size:12px; cursor:pointer; }
+.scrollToggle:hover,.scrollToggle[aria-pressed="true"] { background:#e8f2fc; color:#155bbb; border-color:#b0cde9; }
+.scrollToggle:focus-visible,.pageScrollLayer:focus-visible { outline:2px solid #1765ca; outline-offset:-3px; }
+.pageScrollLayer { position:absolute; inset:0; z-index:6; display:grid; align-content:start; justify-items:center; padding:16px; border:1px dashed #c3d8ea; background:rgba(255,255,255,.14); cursor:pointer; touch-action:pan-y; overscroll-behavior-y:auto; font:inherit; }
+.pageScrollLayer span { max-width:100%; padding:9px 13px; border:1px solid #c8dcee; border-radius:9px; background:#fff; box-shadow:0 3px 12px #25496912; color:#315779; font-size:13px; line-height:1.5; text-align:center; }
+@media(max-width:760px) { .emptyChatSpace { display:none; } .emptyViewport .chatFrame { flex:1 1 0; } }
