@@ -84,3 +84,137 @@ test("native organization dates are preserved when the portal clock falls on the
  {projectId:7,start:"2026-11-02",stop:"2026-11-02",startAt:"2026-11-01T00:00:00Z",stopAt:"2026-11-04T00:00:00Z",timeZone:"Asia/Manila"});
  assert.equal(blocks.length,1);assert.equal(blocks[0].date,"2026-11-02");assert.equal(blocks[0].displayDate,"2026-11-03");
 });
+
+
+test("daily hours aggregate by verified project member", () => {
+  const rows = [
+    {
+      id: 1,
+      project_id: 7,
+      user_id: 10,
+      date: "2026-11-01",
+      tracked: 3600,
+    },
+    {
+      id: 2,
+      project_id: 7,
+      user_id: 20,
+      date: "2026-11-02",
+      tracked: 7200,
+    },
+    {
+      id: 3,
+      project_id: 7,
+      user_id: 10,
+      date: "2026-11-03",
+      tracked: 3600,
+    },
+    {
+      id: 4,
+      project_id: 999,
+      user_id: 30,
+      date: "2026-11-03",
+      tracked: 18000,
+    },
+  ];
+
+  const result = chronologicalHours(
+    [...rows, rows[0]],
+    {
+      projectId: 7,
+      start: "2026-11-01",
+      stop: "2026-11-30",
+      includePeople: true,
+
+      people: {
+        "10": "Test Member A",
+        "20": "Test Member B",
+        "30": "Foreign Member",
+      },
+    }
+  );
+
+  assert.equal(result.totalHours, 4);
+  assert.equal(result.byPerson.length, 2);
+
+  assert.equal(
+    result.byPerson.reduce(
+      (sum, person) => sum + person.trackedSeconds,
+      0
+    ),
+    result.totalTrackedSeconds
+  );
+
+  assert.equal(result.peopleStatus, "complete");
+
+  assert.ok(
+    !result.byPerson.some(
+      person => person.person === "Foreign Member"
+    )
+  );
+});
+
+test("person reports use a separate cache entry", async () => {
+  let reads = 0;
+
+  const sourceFactory = async (_url, options) => ({
+    project: { url },
+
+    page: async () => {
+      reads++;
+
+      return {
+        projectId: 7,
+        next: "",
+
+        people: options.includePeople
+          ? { "10": "Test Member" }
+          : {},
+
+        items: [
+          {
+            id: 1,
+            project_id: 7,
+            user_id: 10,
+            date: "2026-11-02",
+            tracked: 3600,
+          },
+        ],
+      };
+    },
+  });
+
+  const client = {
+    hubstaff_project_url: url,
+    hubstaff_tracking_project_id: 7,
+  };
+
+  const options = {
+    sourceFactory,
+    now: new Date(now),
+    cache: new Map(),
+  };
+
+  const command = readCommand(base);
+
+  const normal = await readHubstaffProjectData(
+    client,
+    command,
+    options
+  );
+
+  assert.equal(normal.byPerson, undefined);
+
+  const detailed = await readHubstaffProjectData(
+    client,
+    {
+      ...command,
+      includePeople: true,
+    },
+    options
+  );
+
+  assert.equal(detailed.byPerson[0].person, "Test Member");
+  assert.equal(detailed.byPerson[0].hours, 1);
+  assert.equal(reads, 2);
+});

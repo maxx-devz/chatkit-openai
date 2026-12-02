@@ -80,3 +80,115 @@ test("remaining-time questions use verified hour balances and clearly separate r
  assert.deepEqual(output.content.charts[0].series[0].values,[4.25]);assert.match(output.content.charts[0].title,/Estimated remaining/);
  assert.equal(output.content.table.rows[0][1],3);
 });
+
+
+test("historical remaining hours use budget history", async () => {
+  const calls = [];
+
+  const db = {
+    query: async () => ({
+      rows: [clients[0]],
+    }),
+  };
+
+  const read = async (_client, command) => {
+    calls.push(command.operation);
+
+    if (command.operation === "budget_history") {
+      return {
+        available: true,
+        partial: false,
+        hasMore: false,
+        periods: [
+          {
+            type: "hours",
+            limit: 20,
+            spent: 16.67,
+            remaining: 3.33,
+            recurrence: "monthly",
+            periodStart: "2026-11-01",
+            periodEnd: "2026-11-30",
+          },
+        ],
+      };
+    }
+
+    if (command.operation === "daily_time") {
+      return {
+        available: true,
+        partial: false,
+        totalHours: 16.67,
+        hasMore: false,
+        daily: Array.from(
+          { length: 30 },
+          (_, i) => ({
+            date: `2026-11-${String(i + 1).padStart(2, "0")}`,
+            hours: i === 0 ? 16.67 : 0,
+          })
+        ),
+      };
+    }
+
+    throw new Error("Unexpected operation");
+  };
+
+  const evidence = await loadAdminHourEvidence(db, {
+    query: "Show tracked and remaining hours last month",
+    now: new Date("2026-12-02T04:00:00Z"),
+    read,
+  });
+
+  assert.equal(evidence.range.currentMonth, false);
+  assert.equal(evidence.rows[0].trackedHours, 16.67);
+  assert.equal(evidence.rows[0].remainingHours, 3.33);
+  assert.equal(evidence.rows[0].budgetStatus, "complete");
+
+  assert.ok(calls.includes("budget_history"));
+  assert.ok(!calls.includes("overview"));
+});
+
+test("admin hour evidence includes requested contributors", async () => {
+  const db = {
+    query: async () => ({
+      rows: [clients[0]],
+    }),
+  };
+
+  const read = async (_client, command) => {
+    assert.equal(command.operation, "daily_time");
+    assert.equal(command.includePeople, true);
+
+    return {
+      available: true,
+      partial: false,
+      totalHours: 3,
+      hasMore: false,
+
+      daily: [
+        { date: "2026-12-01", hours: 1 },
+        { date: "2026-12-02", hours: 2 },
+      ],
+
+      peopleStatus: "complete",
+
+      byPerson: [
+        {
+          person: "Test Member",
+          nameVerified: true,
+          trackedSeconds: 10800,
+          hours: 3,
+        },
+      ],
+    };
+  };
+
+  const evidence = await loadAdminHourEvidence(db, {
+    query: "Show who consumed the project hours",
+    now: new Date("2026-12-02T04:00:00Z"),
+    read,
+  });
+
+  assert.equal(evidence.rows[0].byPerson.length, 1);
+  assert.equal(evidence.rows[0].byPerson[0].hours, 3);
+  assert.equal(evidence.rows[0].peopleStatus, "complete");
+});
