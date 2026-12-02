@@ -12,13 +12,18 @@ import styles from "./chatkit-assistant.module.css";
 import AssistantOutputPanel from "./assistant-output-panel";
 import {OUTPUT_ID} from "@/lib/assistant-output-format";
 
+const CONVERSATION_SIDEBAR_DEFAULT = 188;
+const CONVERSATION_SIDEBAR_MIN = 176;
+const CONVERSATION_SIDEBAR_MAX = 420;
+const CONVERSATION_SIDEBAR_COLLAPSE_AT = 112;
+
 function conversationDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
 }
 
-function ConversationSidebar({ activeId, mode, onDelete, onNew, onRename, onSelect, onReload, state }) {
+function ConversationSidebar({ activeId, collapsed, mode, onDelete, onNew, onRename, onSelect, onReload, state }) {
   const [editingId, setEditingId] = useState("");
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
@@ -47,7 +52,7 @@ function ConversationSidebar({ activeId, mode, onDelete, onNew, onRename, onSele
   }
 
   return (
-    <aside className={styles.conversationSidebar} aria-label="Conversation history">
+    <aside className={`${styles.conversationSidebar} ${collapsed ? styles.conversationSidebarCollapsed : ""}`} aria-label="Conversation history">
       <div className={styles.conversationHeader}>
         <div><span>{mode === "work" ? "Work questions" : "General chat"}</span><h3>Conversations</h3></div>
         <button type="button" onClick={onNew} aria-label="Start a new conversation" title="New conversation">+</button>
@@ -386,9 +391,79 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   const [outputFocus, setOutputFocus] = useState(null);
   const [threadSelectionVersion, setThreadSelectionVersion] = useState(0);
   const [conversationState, setConversationState] = useState({ loading: true, items: [], error: "" });
+  const [sidebarLayout, setSidebarLayout] = useState({ collapsed: false, width: CONVERSATION_SIDEBAR_DEFAULT });
+  const sidebarStorageClient = useRef(null);
+  const chatPanelRef = useRef(null);
+  const resizePointer = useRef(null);
   const conversationRequest = useRef(0);
   const conversationPending = useRef(null);
   const modeRef = useRef("work");
+  useEffect(() => {
+    if (sidebarStorageClient.current !== clientId) {
+      sidebarStorageClient.current = clientId;
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(`aoc-conversation-sidebar-v1:${clientId}`) || "null");
+        const width = Number(saved?.width);
+        setSidebarLayout({
+          collapsed: saved?.collapsed === true,
+          width: Number.isFinite(width)
+            ? Math.min(CONVERSATION_SIDEBAR_MAX, Math.max(CONVERSATION_SIDEBAR_MIN, Math.round(width)))
+            : CONVERSATION_SIDEBAR_DEFAULT,
+        });
+      } catch {
+        setSidebarLayout({ collapsed: false, width: CONVERSATION_SIDEBAR_DEFAULT });
+      }
+      return;
+    }
+    try {
+      window.localStorage.setItem(`aoc-conversation-sidebar-v1:${clientId}`, JSON.stringify(sidebarLayout));
+    } catch {
+      // Storage can be unavailable in private browsing; resizing still works for this page.
+    }
+  }, [clientId, sidebarLayout]);
+
+  const sidebarMaximum = useCallback(() => {
+    const panelWidth = chatPanelRef.current?.getBoundingClientRect().width || 0;
+    return Math.min(CONVERSATION_SIDEBAR_MAX, Math.max(CONVERSATION_SIDEBAR_MIN, panelWidth - 360));
+  }, []);
+  const resizeSidebar = useCallback((clientX) => {
+    const bounds = chatPanelRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const requested = clientX - bounds.left;
+    if (requested < CONVERSATION_SIDEBAR_COLLAPSE_AT) {
+      setSidebarLayout((current) => ({ ...current, collapsed: true }));
+      return;
+    }
+    const width = Math.min(sidebarMaximum(), Math.max(CONVERSATION_SIDEBAR_MIN, Math.round(requested)));
+    setSidebarLayout({ collapsed: false, width });
+  }, [sidebarMaximum]);
+  const finishSidebarResize = useCallback((event) => {
+    const active = resizePointer.current;
+    if (!active || (event.pointerId != null && event.pointerId !== active.pointerId)) return;
+    try { active.element.releasePointerCapture(active.pointerId); } catch {}
+    resizePointer.current = null;
+  }, []);
+  const startSidebarResize = useCallback((event) => {
+    if (event.button !== 0 || sidebarLayout.collapsed) return;
+    event.preventDefault();
+    resizePointer.current = { element: event.currentTarget, pointerId: event.pointerId };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeSidebar(event.clientX);
+  }, [resizeSidebar, sidebarLayout.collapsed]);
+  const handleSidebarResizeKey = useCallback((event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Home" || (event.key === "ArrowLeft" && sidebarLayout.width <= CONVERSATION_SIDEBAR_MIN)) {
+      setSidebarLayout((current) => ({ ...current, collapsed: true }));
+      return;
+    }
+    const maximum = sidebarMaximum();
+    const width = event.key === "End" ? maximum : Math.min(maximum, Math.max(
+      CONVERSATION_SIDEBAR_MIN,
+      sidebarLayout.width + (event.key === "ArrowRight" ? 24 : -24),
+    ));
+    setSidebarLayout({ collapsed: false, width });
+  }, [sidebarLayout.width, sidebarMaximum]);
   const loadConversations = useCallback(async (selectedMode = mode) => {
     if (selectedMode !== modeRef.current) return;
     if (conversationPending.current?.mode === selectedMode) return conversationPending.current.promise;
@@ -516,9 +591,12 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
           onClick={() => setPageScroll(value => !value)}>Scroll page</button>}
         {tab === "chat" && <button className={styles.reload} type="button" aria-label="Reconnect assistant" disabled={responseBusy} onClick={() => { setPageScroll(false); setAttempt((value) => value + 1); void refreshAccess(); }}>Reconnect</button>}
       </div>
-      <div id="assistant-chat" role="tabpanel" aria-labelledby="chat-tab" className={`${styles.content} ${styles.chatPanel}`} hidden={tab !== "chat"}>
+      <div id="assistant-chat" ref={chatPanelRef} role="tabpanel" aria-labelledby="chat-tab"
+        className={`${styles.content} ${styles.chatPanel} ${sidebarLayout.collapsed ? styles.chatPanelCollapsed : ""}`}
+        style={{ "--conversation-sidebar-width": `${sidebarLayout.width}px` }} hidden={tab !== "chat"}>
         <ConversationSidebar
           activeId={activeThreadId}
+          collapsed={sidebarLayout.collapsed}
           mode={mode}
           state={conversationState}
           onDelete={(conversation) => void deleteConversation(conversation)}
@@ -530,6 +608,33 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
           onRename={renameConversation}
           onSelect={selectConversation}
         />
+        <div className={`${styles.conversationResizeRail} ${sidebarLayout.collapsed ? styles.conversationResizeRailCollapsed : ""}`}
+          {...(!sidebarLayout.collapsed ? {
+            role: "separator",
+            tabIndex: 0,
+            "aria-label": "Resize conversation history",
+            "aria-orientation": "vertical",
+            "aria-valuemin": CONVERSATION_SIDEBAR_MIN,
+            "aria-valuemax": sidebarMaximum(),
+            "aria-valuenow": sidebarLayout.width,
+            "aria-valuetext": `${sidebarLayout.width} pixels wide. Drag left to hide or right to show more of conversation names.`,
+            title: "Drag left to hide or right to widen conversation history",
+          } : {})}
+          onDoubleClick={() => setSidebarLayout((current) => ({ ...current, collapsed: true }))}
+          onKeyDown={handleSidebarResizeKey}
+          onPointerDown={startSidebarResize}
+          onPointerMove={(event) => { if (resizePointer.current?.pointerId === event.pointerId) resizeSidebar(event.clientX); }}
+          onPointerUp={finishSidebarResize}
+          onPointerCancel={finishSidebarResize}>
+          {sidebarLayout.collapsed ? (
+            <button type="button" className={styles.conversationRestore} aria-label="Show conversation history"
+              title="Show conversation history" onClick={() => setSidebarLayout((current) => ({ ...current, collapsed: false }))}>
+              <span className={styles.hamburgerIcon} aria-hidden="true"><i /><i /><i /></span>
+            </button>
+          ) : (
+            <span className={styles.resizeGrip} aria-hidden="true"><i /><i /><i /></span>
+          )}
+        </div>
         <div className={styles.chatStage}>
           {blocked ? <div className={styles.state} role="status">{blocked}</div> : (
             <ChatSurface
