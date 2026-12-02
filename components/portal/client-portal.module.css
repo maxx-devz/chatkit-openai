@@ -1625,3 +1625,27 @@
 .sidebarAccount strong { font-size:12px; }.sidebarAccount small { font-size:10px; }.welcome span { font-size:12px; }.footer { font-size:11px; }.policyLinks summary { font-size:12px; min-height:36px; display:flex; align-items:center; }
 
 .headerHolidays{grid-area:notifications;justify-self:end;min-width:0}
+
+/* Client overview: three equally weighted cards and readable workflow labels. */
+.metrics { grid-template-columns: repeat(3,minmax(0,1fr)); gap:16px; }
+.metricCard { min-height:156px; padding:20px; align-content:start; grid-template-columns:44px minmax(0,1fr); gap:14px; border-radius:14px; }
+.metricCard::after { display:none; }
+.metricIcon { width:44px; height:44px; }
+.metricBody { min-width:0; }
+.metricBody > p { font-size:14px; font-weight:650; line-height:1.45; color:#334b65; margin:0 0 8px; }
+.metricValue strong,.metricValue a,.green .metricValue strong { font-size:clamp(24px,2.2vw,32px); line-height:1.2; font-weight:750; overflow-wrap:anywhere; }
+.metricValue b { font-size:14px; }
+.metricBody > span { font-size:13px; line-height:1.6; color:#435c73; overflow-wrap:anywhere; }
+.metricProgress { height:6px; margin-top:12px; }
+.cardHeader h2 { font-size:16px; }
+.liveBadge { font-size:12px; white-space:normal; }
+.liveProjectMeta { flex-wrap:wrap; }
+.liveProjectMeta > div { min-width:0; }
+.liveProjectMeta strong,.liveProjectTitle { font-size:15px !important; overflow-wrap:anywhere; }
+.liveProjectMeta span,.liveProjectMeta a { font-size:13px; line-height:1.5; color:#435c73; }
+.workflowCopy strong { font-size:14px; white-space:normal; overflow-wrap:anywhere; line-height:1.45; }
+.workflowCopy small { font-size:13px; color:#435c73; white-space:normal; text-align:right; }
+.glanceStats span,.usageExplanation,.usageExplanation small { font-size:13px; line-height:1.6; color:#435c73; }
+.taskAssistantPrompt small,.workflowTasks small { font-size:13px; line-height:1.5; }
+@media(max-width:1100px) { .metricCard { grid-template-columns:minmax(0,1fr); gap:10px; padding:16px; } }
+@media(max-width:720px) { .metrics { grid-template-columns:minmax(0,1fr); gap:12px; } .metricCard { grid-template-columns:44px minmax(0,1fr); min-height:0; gap:12px; padding:16px; } }
