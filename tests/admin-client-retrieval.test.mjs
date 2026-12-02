@@ -51,6 +51,7 @@ async function fixture({question="Read the Alpha website header",selectedClient=
  }};
  const f={readHubstaffProjectData:async(row,command)=>{state.project.push({row,command});return {available:true,totalHours:2};},
  adminHourRange:()=>({start:"2026-12-01",stop:"2026-12-02",days:2}),
+ readAdminHourReport:async(_db,command)=>({available:true,kind:"hubstaff_hours",scope:command.scope,range:{start:command.start,stop:command.stop},includePeople:command.includePeople}),
  loadPreparedSourceContext:async scope=>({references:[{text:"Reference for "+scope.clientId}],checkedAt:"2026-12-02"})};
  const key="retrieval-fixture-"+(++serial);globalThis[Symbol.for(key)]=f;
  const stub="const f=globalThis[Symbol.for("+JSON.stringify(key)+")];"+Object.keys(f).map(name=>"export const "+name+"=f."+name+";").join("");
@@ -67,9 +68,12 @@ async function fixture({question="Read the Alpha website header",selectedClient=
  return {api,state};
 }
 test("named clients and website domains resolve dynamically, with no invented client mapping",async()=>{
- const {api,state}=await fixture();assert.equal(api.target,"alpha");assert.equal(state.web[0].url,root);
- assert.ok(api.context.evidence.some(e=>e.title==="Alpha outdoor equipment"));
+ const {api,state}=await fixture();assert.equal(api.target,"alpha");assert.equal(state.web.length,0);
+ assert.equal(api.enabled,true);assert.deepEqual(api.context.evidence,[]);
+ const website=await api.read({operation:"website",offset:0});assert.equal(state.web[0].url,root);
+ assert.equal(website.title,"Alpha outdoor equipment");assert.equal(api.requiresWebsite,true);
  const beta=await fixture({question:"Refer to https://beta.example/ and revise the header",selectedClient:{slug:"alpha"}});
+ await beta.api.read({operation:"website",offset:0});
  assert.equal(beta.api.target,"beta");assert.equal(beta.state.web[0].url,"https://beta.example/");
  const ambiguous=await fixture({question:"Compare Alpha and Beta websites"});assert.equal(ambiguous.api.target,"");assert.equal(ambiguous.api.context.ambiguous,true);
  const near=await fixture({question:"Look at alphabets on the website"});assert.equal(near.api.target,"");
@@ -85,12 +89,12 @@ test("client reads keep project bindings server-owned and index tasks without a 
  const escaped=await api.read({operation:"project",clientSlug:"alpha",projectUrl:"https://elsewhere.invalid",offset:0});
  assert.equal(escaped.available,false);
  const stale=await fixture({question:"Alpha task updates",stale:true});
- assert.equal(stale.api.evidence.at(-1).available,false);
+ assert.equal((await stale.api.read({operation:"tasks",offset:0})).available,false);
  assert.ok(!stale.state.queries.some(q=>q.sql.includes("FROM portal_hubstaff_search_tasks")));
 });
 test("documents distinguish available extracted text from unread links and filenames",async()=>{
  const {api}=await fixture({question:"Show Alpha documents"});
- const docs=api.evidence.at(-1);
+ const docs=await api.read({operation:"documents",offset:0});
  assert.equal(docs.items.find(d=>d.source==="Client library").contentAvailable,true);
  assert.equal(docs.items.find(d=>d.source==="Assigned reference").contentAvailable,false);
  assert.match(docs.notice,/metadata/);
@@ -98,8 +102,44 @@ test("documents distinguish available extracted text from unread links and filen
 
 test("a linked Hubstaff task retrieves only its registered project without treating Hubstaff as the client website",async()=>{
  const {api,state}=await fixture({question:"Show comments at https://tasks.hubstaff.com/app/organizations/1/projects/20/tasks/123"});
+ await api.read({operation:"project",projectOperation:"task",taskId:"123",offset:0});
  assert.equal(api.target,"beta");assert.equal(state.web.length,0);assert.equal(state.project[0].command.taskId,"123");
  assert.match(state.project[0].row.hubstaff_project_url,/projects\/20$/);
+});
+
+test("capabilities are present for ordinary paraphrases and sample prompts without eager source reads",async()=>{
+ for(const question of ["Can you help?","Which items deserve attention?","Plot Monday 8, Tuesday 6 and Wednesday 7","Please include who worked on it"]){
+  const {api,state}=await fixture({question});
+  assert.equal(api.enabled,true);assert.equal(state.web.length,0);assert.equal(state.project.length,0);
+  assert.equal(api.requiresWebsite,false);assert.deepEqual(api.evidence,[]);
+ }
+});
+
+test("typed project reads carry verified people requests and cache equivalent commands",async()=>{
+ const {api,state}=await fixture({question:"Who contributed?",selectedClient:{slug:"alpha"}});
+ const command={operation:"project",projectOperation:"daily_time",start:"2026-12-01",stop:"2026-12-02",includePeople:true};
+ await api.read(command);await api.read({...command,offset:0,clientSlug:"alpha"});
+ assert.equal(state.project.length,1);assert.equal(state.project[0].command.includePeople,true);
+ assert.equal((await api.read({...command,includePeople:"yes"})).available,false);
+ assert.equal((await api.read({operation:"project",projectOperation:"daily_time"})).available,false);
+ assert.equal(state.project.length,1);
+});
+
+test("typed hour reporting remains available without a widget or source keyword",async()=>{
+ const {api}=await fixture({question:"Give me the comparison"});
+ const report=await api.read({operation:"hours_report",scope:"all",start:"2026-11-01",stop:"2026-11-30",includePeople:true});
+ assert.equal(report.available,true);assert.equal(report.scope,"all");assert.equal(report.includePeople,true);
+ assert.equal(report.range.start,"2026-11-01");
+});
+
+test("an unselected client is not silently replaced and read loops stop with verified evidence retained",async()=>{
+ const {api}=await fixture({question:"What is happening?"});
+ assert.equal((await api.read({operation:"profile"})).available,false);
+ for(let offset=0;offset<11;offset++)await api.read({operation:"list_clients",offset});
+ assert.equal(api.exhausted,true);
+ const cached=await api.read({operation:"list_clients",offset:0});assert.equal(cached.available,true);
+ const stopped=await api.read({operation:"list_clients",offset:12});assert.equal(stopped.available,false);
+ assert.match(stopped.message,/budget/);
 });
 test("website source strings are redacted before serialization without corrupting structured data",()=>{
  const evidence=parseAdminWebsite(page(html.replace("Manual all-terrain chairs.","password: synthetic-password")) ,root);

@@ -49,7 +49,7 @@ class ReadTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):bridge_origin(context())
         with patch("hubstaff_reads.httpx.AsyncClient") as client:
             self.assertFalse((await read_project(context(chat_mode="general"),"overview"))["available"])
-            self.assertFalse((await read_project(context(hubstaff_read_calls=6),"overview"))["available"])
+            self.assertFalse((await read_project(context(hubstaff_read_calls=10),"overview"))["available"])
             client.assert_not_called()
 
     def test_unexpected_work_wording_keeps_tools_and_general_chat_does_not(self):

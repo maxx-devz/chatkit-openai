@@ -13,12 +13,7 @@ import { isReplyRequest, streamWithWorkflow } from "@/lib/chatkit-workflow";
 import {
   chatKitThreadId,
   chatKitInputText,
-  hubstaffContextQuery,
-  hubstaffConversationContextRequested,
-  hubstaffMetricsRequested, hubstaffActivityAnalyticsRequested,
-  hubstaffCredentialAuditRequested, hubstaffTaskReferences,
 } from "@/lib/chatkit-hubstaff";
-import { loadHubstaffAssistantSnapshot } from "@/lib/hubstaff";
 import { indexedHubstaffSnapshot } from "@/lib/hubstaff-search-store";
 import { loadPreparedSourceContext } from "@/lib/prepared-source-context";
 import { appendPreparedInstructions } from "@/lib/prepared-source-policy";
@@ -60,13 +55,14 @@ async function handlePOST(request) {
     }
     const run = async (send = () => {}) => {
     try {
-    const needsConversationContext = threadId && ((mode === "work" && hubstaffConversationContextRequested(payload))
-      || (isReplyRequest(payload) && !chatKitInputText(payload)));
+    // Python loads the full scoped thread. The proxy needs a text fallback only
+    // when a retry/attachment-only request has no new text for prepared sources.
+    const needsConversationContext = threadId && isReplyRequest(payload) && !chatKitInputText(payload);
     if (needsConversationContext) send("context");
     const conversationContext = needsConversationContext
       ? await loadPortalConversationContext(context.clientId, context.userId, threadId)
         .catch((error) => {
-          console.warn("Conversation context could not be loaded for Hubstaff routing", {
+          console.warn("Conversation context could not be loaded for assistant references", {
             code: error?.code || error?.publicDetails?.code || "database_error",
           });
           return "";
@@ -75,23 +71,13 @@ async function handlePOST(request) {
     const prepared = isReplyRequest(payload)
       ? await loadPreparedSourceContext({ clientId: context.clientId }, chatKitInputText(payload) || conversationContext, mode)
       : { instructions: "", references: [] };
-    const hubstaffQuery = mode === "work" ? hubstaffContextQuery(payload, conversationContext) : null;
+    // Supply connection/index availability only. The model chooses typed source
+    // reads from the request and thread, without keyword-driven live prefetch.
     // Fresh indexes use SQL only; expired access gets a bounded metadata check.
     const indexed = mode === "work" && isReplyRequest(payload)
       ? await debuggerSpan("Project search index", () => indexedHubstaffSnapshot(context.clientId, context.hubstaffProjectUrl,
         {verifyAccess:true,signal:request.signal})) : null;
-    const needsLive = hubstaffQuery !== null && (!indexed?.snapshot?.available || hubstaffMetricsRequested(hubstaffQuery)
-      || hubstaffActivityAnalyticsRequested(hubstaffQuery) || hubstaffCredentialAuditRequested(hubstaffQuery)
-      || hubstaffTaskReferences(hubstaffQuery).length > 0);
-    if (needsLive) send("hubstaff");
-    const live = needsLive
-        ? await debuggerSpan("Relevant Hubstaff context", () => loadHubstaffAssistantSnapshot(context.hubstaffProjectUrl, {
-          monthlyHoursLimit: context.hubstaffMonthlyHoursLimit,
-          trackingProjectId: context.hubstaffTrackingProjectId,
-          query: hubstaffQuery,
-        }))
-      : null;
-    const hubstaff = live ? { ...live, ...(indexed ? {index: indexed.snapshot.index} : {}) } : indexed?.snapshot || null;
+    const hubstaff = indexed?.snapshot || null;
     let url;
     let signedHeaders;
     const body = JSON.stringify({

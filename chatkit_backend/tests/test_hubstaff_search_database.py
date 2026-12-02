@@ -25,13 +25,13 @@ class SearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
             async with db.transaction(force_rollback=True):
                 await db.execute("SET LOCAL statement_timeout='10s'")
                 await db.execute("CREATE TEMP TABLE portal_clients(id BIGINT PRIMARY KEY,portal_enabled BOOLEAN,ai_enabled BOOLEAN,hubstaff_project_url TEXT)")
-                await db.execute("CREATE TEMP TABLE portal_memberships(client_id BIGINT,user_id BIGINT)")
+                await db.execute("CREATE TEMP TABLE portal_memberships(client_id BIGINT,user_id BIGINT,is_active BOOLEAN NOT NULL DEFAULT TRUE,role TEXT NOT NULL DEFAULT 'member')")
                 schema=(Path(__file__).resolve().parents[2]/"database/hubstaff-search-schema.sql").read_text()
                 schema=schema.replace("BEGIN;","").replace("COMMIT;","").replace("CREATE TABLE IF NOT EXISTS","CREATE TEMP TABLE")
                 await db.execute(schema)
                 project="https://tasks.hubstaff.com/app/organizations/1/projects/7"
                 await db.execute("INSERT INTO portal_clients VALUES(1,TRUE,TRUE,%s),(2,TRUE,TRUE,%s)",(project,project))
-                await db.execute("INSERT INTO portal_memberships VALUES(1,10),(2,20)")
+                await db.execute("INSERT INTO portal_memberships(client_id,user_id) VALUES(1,10),(2,20)")
                 for client in [1,2]:
                     await db.execute("""INSERT INTO portal_hubstaff_search_indexes
                         (client_id,binding,mapping_url,project_url,organization_id,project_id,metadata_complete,metadata_completed_at,checked_at)
@@ -50,6 +50,11 @@ class SearchDatabaseTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["matchingIndexedTasks"],1)
                 self.assertEqual(result["tasks"][0]["title"],"Allowed SEO")
                 self.assertNotIn("OTHER TENANT",str(result))
+                await db.execute("UPDATE portal_memberships SET is_active=FALSE WHERE client_id=1 AND user_id=10")
+                self.assertFalse((await search_index(context(), query="SEO"))["available"])
+                await db.execute("UPDATE portal_memberships SET is_active=TRUE,role='client_viewer' WHERE client_id=1 AND user_id=10")
+                self.assertFalse((await index_summary(context()))["available"])
+                await db.execute("UPDATE portal_memberships SET role='member' WHERE client_id=1 AND user_id=10")
                 result=await search_index(context(),query="certificate",person="Synthetic Author",person_role="comment_author")
                 self.assertEqual(result["tasks"][0]["id"],"6")
                 self.assertEqual(result["tasks"][0]["comments"][0]["content"],"Certificate repaired")
