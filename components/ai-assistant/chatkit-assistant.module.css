@@ -1,4 +1,6 @@
-.root { display: flex; flex-direction: column; height: 100%; min-height: 0; color: #203752; }
+.stack { min-width:0; }
+.root { display:flex; flex-direction:column; height:calc(var(--assistant-panel-height,680px) - 63px); min-height:calc(var(--assistant-panel-min-height,540px) - 63px); color:#203752; }
+@media(max-width:760px){.root{height:calc(min(var(--assistant-panel-height,680px),76dvh) - 59px);min-height:calc(min(var(--assistant-panel-min-height,540px),620px) - 59px);}}
 .modeBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid #dfe8f4; background: #fff; }
 .modeSwitch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid #d8e4f2; border-radius: 10px; background: #f2f6fc; }
 .modeSwitch button { min-height: 30px; padding: 5px 12px; border: 0; border-radius: 7px; background: transparent; color: #4d6480; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }

@@ -602,3 +602,5 @@
 }
 
 .card { background:var(--portal-card-background,#fff); border-color:var(--portal-card-border,#d7e5f2); box-shadow:var(--portal-card-shadow); }
+
+.openWidget{display:inline-flex;align-items:center;gap:8px;margin-top:10px;padding:7px 10px;border:1px solid #b9d9f4;border-radius:8px;background:#edf6ff;color:#1766b1;font:inherit;font-size:11px;cursor:pointer}.openWidget:focus-visible{outline:2px solid #1765ca;outline-offset:3px}

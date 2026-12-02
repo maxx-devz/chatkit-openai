@@ -1623,3 +1623,5 @@
 .metricBody > p { font-size:12px; line-height:1.5; }.metricBody > span { font-size:11px; color:#526b83; line-height:1.6; }.metricValue b { font-size:11px; }
 .glanceStats span { font-size:11px; line-height:1.5; }.taskStageLabel strong { font-size:12px; white-space:normal; line-height:1.45; }.taskCount,.taskCard small,.taskAssistantPrompt small { font-size:11px; }.taskCard strong,.taskAssistantPrompt strong { font-size:12px; }
 .sidebarAccount strong { font-size:12px; }.sidebarAccount small { font-size:10px; }.welcome span { font-size:12px; }.footer { font-size:11px; }.policyLinks summary { font-size:12px; min-height:36px; display:flex; align-items:center; }
+
+.headerHolidays{grid-area:notifications;justify-self:end;min-width:0}

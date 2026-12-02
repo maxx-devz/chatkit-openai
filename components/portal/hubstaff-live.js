@@ -51,6 +51,48 @@ function titleCase(value) {
     .replace(/\b\w/g, (character) => character.toUpperCase()) || "In progress";
 }
 
+function budgetFrequency(value) {
+  const recurrence = String(value || "").toLowerCase();
+  return ["weekly", "monthly"].includes(recurrence)
+    ? recurrence
+    : ["never", "none"].includes(recurrence) ? "non-recurring" : "current";
+}
+
+function budgetPeriodDetail(budget) {
+  const parseDate = (value) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const date = new Date(value + "T00:00:00Z");
+    return Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value ? null : date;
+  };
+  const formatDate = (date) => new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  }).format(date);
+  const start = parseDate(budget?.periodStart);
+  const end = parseDate(budget?.periodEnd);
+  const period = start && end && start <= end
+    ? "Budget period: " + formatDate(start) + " to " + formatDate(end) + "."
+    : "";
+  const recurrence = String(budget?.recurrence || "").toLowerCase();
+  if (!period || !["monthly", "weekly"].includes(recurrence)) return period;
+  const next = new Date(end);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return period + " Next reset: " + formatDate(next) + ".";
+}
+
+function costBudgetDetail(budget) {
+  const exhausted = budget.remaining === 0;
+  const usage = formatMoney(budget.spent, budget.currency) + " of "
+    + formatMoney(budget.limit, budget.currency) + " "
+    + budgetFrequency(budget.recurrence) + " budget used."
+    + (exhausted ? " Budget fully used." : "");
+  const hasEstimate = !exhausted && budget.remainingHours != null
+    && Number.isFinite(Number(budget.remainingHours)) && Number(budget.remainingHours) > 0;
+  const time = hasEstimate
+    ? formatRemainingTime(budget.remainingHours, budget.remainingMinutes)
+    : null;
+  return usage + (time ? " Estimated time: " + time.value + " " + time.suffix + " at current rates." : "");
+}
+
 function MetricIcon({ name }) {
   const paths = {
     clock: "M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm0 4v5l3.5 2",
@@ -257,13 +299,7 @@ export function HubstaffMetrics() {
     }
 
     const { costBudget, hours, project } = data;
-    const showDerivedTime = Boolean(
-      costBudget
-      && hours.remaining === null
-      && costBudget.remainingHours != null
-    && Number.isFinite(Number(costBudget.remainingHours)),
-    );
-    const showCostBudget = Boolean(costBudget && hours.remaining === null && !showDerivedTime);
+    const showCostBudget = Boolean(costBudget && hours.remaining === null);
     const budgetUsed = hours.budgetSpent ?? hours.used;
     const usedProgress = hours.limit && budgetUsed !== null
       ? (budgetUsed / hours.limit) * 100
@@ -284,24 +320,15 @@ export function HubstaffMetrics() {
         ? `${formatHours(hours.over)} hrs over the ${budgetLabel}`
         : `${formatHours(budgetUsed)} of ${formatHours(hours.limit)} hrs used / ${budgetLabel}`;
     const projectDetail = costBudget
-      ? `${formatMoney(costBudget.spent, costBudget.currency)} of ${formatMoney(costBudget.limit, costBudget.currency)} ${titleCase(costBudget.recurrence || "current")} budget / ${formatMoney(costBudget.remaining, costBudget.currency)} remaining`
+      ? showCostBudget
+        ? budgetPeriodDetail(costBudget) || "Current Hubstaff cost budget"
+        : costBudgetDetail(costBudget) + " " + budgetPeriodDetail(costBudget)
       : `${titleCase(project.status)} / Open in Hubstaff`;
-    const derivedTime = showDerivedTime
-      ? formatRemainingTime(costBudget.remainingHours, costBudget.remainingMinutes)
-      : null;
-    const secondaryMetric = showDerivedTime ? {
-      label: "Hours Remaining",
-      value: derivedTime.value,
-      suffix: derivedTime.suffix,
-      detail: `${formatMoney(costBudget.remaining, costBudget.currency)} remains from the ${formatMoney(costBudget.limit, costBudget.currency)} monthly budget`,
-      progress: costBudget.limit ? (costBudget.remaining / costBudget.limit) * 100 : null,
-      tone: "orange",
-      icon: "clock",
-    } : showCostBudget ? {
+    const secondaryMetric = showCostBudget ? {
       label: "Budget Remaining",
       value: formatMoney(costBudget.remaining, costBudget.currency),
       suffix: "",
-      detail: `${formatMoney(costBudget.spent, costBudget.currency)} of ${formatMoney(costBudget.limit, costBudget.currency)} ${titleCase(costBudget.recurrence || "current")} budget used`,
+      detail: costBudgetDetail(costBudget),
       progress: costBudget.limit ? (costBudget.remaining / costBudget.limit) * 100 : null,
       tone: "orange",
       icon: "clock",
@@ -354,24 +381,15 @@ export function HubstaffMonthGlance({detailed=false}) {
   const activeWorkflowTasks = (workflow?.columns || [])
     .filter((column) => column.stage !== "done" && !referenceColumn(column))
     .reduce((total, column) => total + column.taskCount, 0);
-  const showDerivedTime = Boolean(
-    costBudget
-    && hours?.remaining === null
-    && costBudget.remainingHours != null
-    && Number.isFinite(Number(costBudget.remainingHours)),
-  );
-  const showCostBudget = Boolean(costBudget && hours?.remaining === null && !showDerivedTime);
-  const derivedTime = showDerivedTime
-    ? formatRemainingTime(costBudget.remainingHours, costBudget.remainingMinutes)
-    : null;
+  const showCostBudget = Boolean(costBudget && hours?.remaining === null);
   const budgetUsed = hours?.budgetSpent ?? hours?.used;
-  const timeUsed = showDerivedTime || showCostBudget
+  const timeUsed = showCostBudget
     ? `${Math.round((costBudget.spent / costBudget.limit) * 100)}%`
     : hours?.limit && budgetUsed !== null
       ? `${Math.round((budgetUsed / hours.limit) * 100)}%`
       : EMPTY_VALUE;
-  const budgetUsageLabel = showDerivedTime || showCostBudget
-    ? `${titleCase(costBudget.recurrence || "Current")} Cost Budget Used`
+  const budgetUsageLabel = showCostBudget
+    ? `${titleCase(budgetFrequency(costBudget.recurrence))} Cost Budget Used`
     : hours?.limitSource === "hubstaff_budget_history"
       ? `${titleCase(hours.budgetRecurrence || "Current")} Hours Budget Used`
       : "Monthly Hours Limit Used";
@@ -393,17 +411,20 @@ export function HubstaffMonthGlance({detailed=false}) {
         <div><strong>{formatHours(hours?.used)}</strong><span>Hours Used</span></div>
         <div>
           <strong>
-            {showDerivedTime
-              ? `${derivedTime.value} ${derivedTime.suffix}`
-              : showCostBudget
-                ? formatMoney(costBudget.remaining, costBudget.currency)
-                : formatHours(hours?.remaining)}
+            {showCostBudget
+              ? formatMoney(costBudget.remaining, costBudget.currency)
+              : formatHours(hours?.remaining)}
           </strong>
           <span>{showCostBudget ? "Budget Remaining" : "Hours Remaining"}</span>
         </div>
         <div><strong>{timeUsed}</strong><span>{budgetUsageLabel}</span></div>
         <div><strong>{workflow ? activeWorkflowTasks : EMPTY_VALUE}</strong><span>Active Workflow Tasks</span></div>
       </div>
+      {showCostBudget ? (
+        <p className={styles.usageExplanation}>
+          {costBudgetDetail(costBudget)} {budgetPeriodDetail(costBudget)}
+        </p>
+      ) : null}
       {!data ? (
         <p className={status === "error" ? styles.liveWarning : styles.liveEmpty}>
           {connectionDetail(status, projectConfigured)}.

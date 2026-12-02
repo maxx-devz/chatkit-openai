@@ -292,3 +292,23 @@ pairing migration. It was tested on disposable PostgreSQL and applied to the
 same verified Supabase target with unchanged existing-record checksums. Client
 model reports reuse existing JSONB pricing snapshots for optional non-secret
 connection identifiers; no provider SDK, table or new usage column is introduced.
+
+## Local source-read concurrency
+
+Keep the default DATABASE_POOL_MAX=3 for the local portal when its Drive/index
+workers and administrator source page are active. A single-slot local pool can
+queue session checks behind a large encrypted-source fetch. For serverless
+deployments, size each instance separately against the provider connection
+budget; the existing recommendation to start at one remains a deployment choice.
+
+Prepared-document reads now share an in-flight fetch only for the same owner,
+connection binding, corpus revision, checked snapshot and encryption key.
+Successful decoded entries retain the existing five-minute/maximum-four-owner
+cache. Per-request connection, publication and freshness checks remain outside
+that cache. Failures are removed from the in-flight map, and an explicit cache
+clear prevents an older read from repopulating it.
+
+This uses the existing lib/database.js pool and ordinary parameterized SQL. It
+adds no schema, provider SDK, permission cache, write retry or Vercel setting.
+A local DATABASE_POOL_MAX change needs a process restart because the shared pool
+survives development module reloads.

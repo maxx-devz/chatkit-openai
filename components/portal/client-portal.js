@@ -18,6 +18,7 @@ import { PORTAL_CONFIG } from "@/config/portal";
 import { CLIENT_PERMISSIONS } from "@/lib/client-permissions";
 import styles from "./client-portal.module.css";
 import theme from "@/components/portal-ui/portal-theme.module.css";
+import CompanyHolidays from "@/components/holidays/company-holidays";
 import HeaderCredits from "@/components/credits/header-credits";
 import PortalPageSearch from "./portal-page-search";
 
@@ -87,12 +88,7 @@ function PortalHeader({ portal }) {
       </div>
 
       <div className={styles.headerSearch}><PortalPageSearch items={[...clientNavigation(portal.permissions),{label:"Credits & usage",href:"/credits"}]} /></div>
-      <details className={styles.notificationAvailability}>
-        <summary aria-label="Notification availability"><svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7M10 20h4" />
-        </svg></summary>
-        <p>Notifications are not connected yet. Your project updates are available in the dashboard and activity log.</p>
-      </details>
+      <div className={styles.headerHolidays}><CompanyHolidays key={portal.client.id+":"+portal.user.id} audience="client" notifications scopeKey={portal.client.id+":"+portal.user.id}/></div>
       <div className={styles.headerCredits}><HeaderCredits key={portal.client.id} clientId={portal.client.id} active={portal.view==="credits"} /></div>
       <div className={styles.headerAccount}><AccountControls
         key={`${portal.client.id}:${portal.user.id}`}

@@ -99,7 +99,7 @@ test('credits remain clear, unknown costs are not zero, and details work with ke
   await expect(page.getByRole('heading',{name:'Credits & usage'})).toBeVisible();
   const main=page.getByRole('main');
   await expect(main.getByText('1,100',{exact:true})).toBeVisible();
-  await expect(main.getByText('5.613146',{exact:true})).toBeVisible();
+  await expect(main.getByText('5.61',{exact:true})).toBeVisible();
   const balance=page.getByRole('link',{name:'Credits: Not confirmed',exact:true});
   await expect(balance).toBeVisible();
   await expect(balance).toHaveAttribute('aria-current','page');
@@ -176,8 +176,54 @@ test('Hubstaff hours and cost budgets remain visible independently of AI credits
   await page.route('**/api/hubstaff',route=>route.fulfill({json:{configured:true,project:{name:'Fixture Project',url:'https://example.com'},
     hours:{used:20,limit:null,remaining:null},costBudget:{limit:100,spent:20,remaining:80,currency:'USD',recurrence:'monthly',remainingHours:4,remainingMinutes:240},
     source:{monthStart:'2026-11-01',monthEnd:'2026-11-17',timeZone:'Asia/Manila',fetchedAt:new Date().toISOString()}}}));
-  await page.reload();await expect(page.getByText('$80 remains from the $100 monthly budget',{exact:true})).toBeVisible();
+  await page.reload();await expect(page.getByText('$20 of $100 monthly budget used. Estimated time: 4 hrs at current rates.',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('Budget Remaining',{exact:true}).first()).toBeVisible();
   await page.screenshot({path:info.outputPath('hubstaff-budget-restored.png'),fullPage:true});
+});
+
+test('project cost budgets distinguish exhaustion, a monthly reset and missing hour limits',async({page},info)=>{
+  test.setTimeout(120000);
+  await fixture(page);
+  const data={configured:true,project:{name:'Monthly / Fixture',url:'https://example.com',status:'active'},
+    hours:{used:16.67,limit:null,remaining:null},
+    costBudget:{limit:750,spent:750,remaining:0,currency:'USD',recurrence:'monthly',
+      periodStart:'2026-11-01',periodEnd:'2026-11-30',remainingHours:0,remainingMinutes:0},
+    source:{monthStart:'2026-11-01',monthEnd:'2026-11-30',timeZone:'Asia/Manila',fetchedAt:new Date().toISOString()}};
+  await page.route('**/api/hubstaff',route=>route.fulfill({json:data}));
+  await page.goto('/?view=dashboard&role=client_viewer');
+  const remaining=page.locator('article').filter({has:page.getByText('Budget Remaining',{exact:true})}).first();
+  await expect(remaining).toContainText('$0');
+  await expect(remaining).toContainText('Budget fully used.');
+  await expect(page.getByText(/Budget period: Nov 1, 2026 to Nov 30, 2026\. Next reset: Dec 1, 2026\./).first()).toBeVisible();
+  await expect(page.getByText('No monthly hours limit configured',{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('project-budget-exhausted.png'),fullPage:true});
+
+  data.hours.used=0;
+  Object.assign(data.costBudget,{spent:0,remaining:750,periodStart:'2026-12-01',periodEnd:'2026-12-31',remainingHours:16.6667,remainingMinutes:1000});
+  Object.assign(data.source,{monthStart:'2026-12-01',monthEnd:'2026-12-01'});
+  await page.reload();
+  await expect(remaining).toContainText('$750');
+  await expect(remaining).toContainText('Estimated time: 16.67 hrs at current rates.');
+  await expect(page.getByText(/Next reset: Jan 1, 2027\./).first()).toBeVisible();
+  await expect(page.getByText('Budget fully used.',{exact:true})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('project-budget-reset.png'),fullPage:true});
+
+  // A money budget without a rate is still a real budget, not zero hours.
+  delete data.costBudget.remainingHours;delete data.costBudget.remainingMinutes;
+  await page.reload();await expect(remaining).toContainText('$750');
+  await expect(page.getByText(/Estimated time:/)).toHaveCount(0);
+
+  // Non-recurring budgets must not promise another monthly allocation.
+  Object.assign(data.costBudget,{recurrence:'never',periodEnd:'2027-12-31'});
+  await page.reload();await expect(page.getByText(/Next reset:/)).toHaveCount(0);
+  await expect(page.getByText(/non-recurring budget used/).first()).toBeVisible();
+
+  data.costBudget=null;
+  await page.reload();
+  await expect(page.getByText('Hours Remaining',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('No monthly hours limit configured',{exact:true})).toBeVisible();
+  await expect(page.getByText('Budget fully used.',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Budget Remaining',{exact:true})).toHaveCount(0);
 });
 
 test('an admin AI reset makes all 600 assigned credits visible in both header and overview',async({page},info)=>{

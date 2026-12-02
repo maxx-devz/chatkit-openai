@@ -32,6 +32,8 @@
     "ai-costs:migrate": "node --env-file=.env.local scripts/migrate-ai-costs.mjs",
     "credits:migrate": "node --env-file=.env.local scripts/migrate-ai-credits.mjs",
     "test:credits:database": "node --env-file=.env.local scripts/check-credits-database.mjs",
+    "test:assistant-outputs": "node --test tests/assistant-outputs.test.mjs",
+    "test:assistant-outputs:database": "node --conditions=react-server scripts/check-assistant-outputs-database.mjs",
     "test:client-readiness": "node --test tests/client-readiness.test.mjs tests/credits-pricing.test.mjs tests/credits-routes.test.mjs",
     "test:client-readiness:ui": "playwright test --config tests/client-readiness/playwright.config.mjs",
     "test:admin-readiness": "node --test tests/admin-readiness.test.mjs tests/credits-routes.test.mjs tests/credits-pricing.test.mjs",

@@ -6,6 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import aocIcon from "@/aoc-icon.png";
 import styles from "./admin-assistant.module.css";
 import { openaiIssue, providerBillingUrl } from "@/lib/openai-issues";
+import AdminAssistantComposer, {WidgetText} from "./admin-assistant-composer";
+import AdminAssistantDashboard from "./admin-assistant-dashboard";
+import {validOutput} from "@/lib/assistant-output-format";
+import {widgetById} from "@/lib/admin-assistant-widgets";
+import {normalizeAdminDashboardView} from "@/lib/admin-dashboard-view";
 
 const STARTERS = [
   "Give me a concise operations summary for the selected client.",
@@ -16,6 +21,11 @@ const STARTERS = [
 const HISTORY_STORAGE_KEY = "aoc-admin-assistant-history-v1";
 const MAX_HISTORY_SESSIONS = 30;
 const MAX_HISTORY_MESSAGES = 40;
+function widgetConfirmation(text) {
+  return text.replace(/^Your widget is ready (?:in the dashboard )?above[.]/, "Your widget is ready in the dashboard below.")
+    .replace(/^Your verified project-hours widget is ready above[.]/, "Your verified project-hours widget is ready below.");
+}
+
 const PAUSED_RESPONSE_MESSAGE =
   "Response paused when you switched chats. Return here and choose Retry response to continue.";
 
@@ -58,7 +68,10 @@ function normalizeHistory(value) {
           return [{
             id: typeof message.id === "string" ? message.id.slice(0, 100) : messageId(),
             role: message.role,
-            content: message.content.slice(0, 12000),
+            content: validOutput(message.dashboard)?widgetConfirmation(message.content.slice(0,12000)):message.content.slice(0,12000),
+            ...(widgetById(message.widgetType)?{widgetType:message.widgetType}:{}),
+            ...(Array.isArray(message.attachments)?{attachments:message.attachments.slice(0,3).filter(f=>typeof f?.name==="string").map(f=>({name:f.name.slice(0,180)}))}:{}),
+            ...(message.role==="assistant"&&validOutput(message.dashboard)?{dashboard:message.dashboard}:{}),
             ...(message.paused === true ? { paused: true } : {}),
             ...(typeof message.errorMessage === "string" && message.errorMessage.trim()
               ? { errorMessage: message.errorMessage.trim().slice(0, 500) }
@@ -77,6 +90,7 @@ function normalizeHistory(value) {
         ? candidate.title.trim().slice(0, 70)
         : "New conversation",
       customTitle: candidate.customTitle === true,
+      ...(normalizeAdminDashboardView(candidate.dashboardView)?{dashboardView:normalizeAdminDashboardView(candidate.dashboardView)}:{}),
       clientSlug: typeof candidate.clientSlug === "string"
         ? candidate.clientSlug.slice(0, 50)
         : "",
@@ -114,7 +128,7 @@ function completedRequestHistory(messages) {
     const userContent = typeof userMessage?.content === "string"
       ? userMessage.content.trim()
       : "";
-    const assistantContent = typeof assistantMessage?.content === "string"
+    let assistantContent = typeof assistantMessage?.content === "string"
       ? assistantMessage.content.trim()
       : "";
 
@@ -137,6 +151,11 @@ function completedRequestHistory(messages) {
       continue;
     }
 
+    if(validOutput(assistantMessage.dashboard)){
+      const saved=assistantMessage.dashboard;
+      const reference="\nSaved widget in this conversation: "+JSON.stringify({title:saved.title,kind:saved.kind,location:"below_chat",saved:true,status:saved.needsData?"needs_data":"ready"})+". Closing or minimizing it does not delete it.";
+      assistantContent=widgetConfirmation(assistantContent).slice(0,12000-reference.length)+reference;
+    }
     history.push(
       { role: "user", content: userContent },
       { role: "assistant", content: assistantContent },
@@ -198,8 +217,9 @@ async function readJsonLines(response, onEvent) {
   if (!receivedDone) throw new Error("The response ended before it was complete.");
 }
 
-function AdminMessage({ message, onRetry, provider }) {
+function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
   const isUser = message.role === "user";
+  const shownContent=validOutput(message.dashboard)?widgetConfirmation(message.content):message.content;
   const canRetry = !isUser && !message.pending && (message.paused || message.errorMessage);
   const issue = message.errorCode ? openaiIssue({ code: message.errorCode }, provider) : null;
 
@@ -212,7 +232,9 @@ function AdminMessage({ message, onRetry, provider }) {
       ) : null}
       <div className={styles.messageBubble}>
         <span className={styles.messageAuthor}>{isUser ? "You" : "AOC Admin Assistant"}</span>
-        {message.content || message.pending ? <p>{message.content || "Thinking..."}</p> : null}
+        {message.content || message.pending ? <p>{isUser?<WidgetText text={shownContent}/>:shownContent || "Thinking..."}</p> : null}
+        {isUser&&message.attachments?.length>0&&<ul aria-label="Message attachments">{message.attachments.map((file,i)=><li key={i}>{file.name}</li>)}</ul>}
+        {!isUser&&validOutput(message.dashboard)&&!message.pending&&!message.errorMessage&&<button type="button" className={styles.openWidget} onClick={()=>onOpenWidget?.(message.dashboard.id)}>View preview below <span aria-hidden="true">↓</span></button>}
         {message.errorMessage ? <p role="alert">{message.errorMessage}</p> : null}
         {issue?.billing ? <a href={providerBillingUrl(provider)} target="_blank" rel="noreferrer">Open {provider === "openrouter" ? "OpenRouter credits" : "OpenAI billing"}</a> : null}
         {canRetry ? (
@@ -242,6 +264,8 @@ export default function AdminAssistant({ clients }) {
   const [renamingSessionId, setRenamingSessionId] = useState("");
   const [renameValue, setRenameValue] = useState("");
   const activeRequestRef = useRef(null);
+  const dashboardRef = useRef(null);
+  const attachmentCache = useRef(new Map());
 
   const selectedClient = useMemo(
     () => clients.find((client) => client.slug === clientSlug) || null,
@@ -324,6 +348,15 @@ export default function AdminAssistant({ clients }) {
     return () => { active = false; window.removeEventListener("aoc:provider-settings-changed", refresh); };
   }, []);
 
+  function saveDashboardView(view) {
+    const normalized=normalizeAdminDashboardView(view);
+    if(!normalized)return;
+    setSessions(current=>{
+      const updated=current.map(session=>session.id===activeSessionId?{...session,dashboardView:normalized}:session);
+      persistHistory(updated);return updated;
+    });
+  }
+
   function chooseClient(value) {
     if (value === clientSlug) return;
     const existingSession = sessions.find((session) => session.clientSlug === value);
@@ -347,6 +380,7 @@ export default function AdminAssistant({ clients }) {
     setActiveSessionId(nextSession.id);
     setClientSlug(nextClientSlug);
     setMessages([]);
+    setInput("");
     setError("");
   }
 
@@ -358,6 +392,7 @@ export default function AdminAssistant({ clients }) {
     setActiveSessionId(session.id);
     setClientSlug(session.clientSlug || "");
     setMessages(nextMessages);
+    setInput("");
     setError("");
   }
 
@@ -462,9 +497,9 @@ export default function AdminAssistant({ clients }) {
     };
   }
 
-  function sendMessage(rawContent, { retryAssistantId = "" } = {}) {
+  function sendMessage(rawContent, { retryAssistantId = "", attachments = [], widgetType = "" } = {}) {
     const content = rawContent.trim();
-    if (!content || busy) return;
+    if (!content || busy) return false;
 
     const retryIndex = retryAssistantId
       ? messages.findIndex((message) => message.id === retryAssistantId)
@@ -478,7 +513,9 @@ export default function AdminAssistant({ clients }) {
     const baseMessages = retrying
       ? messages.filter((message) => message.id !== retryUserMessage.id && message.id !== retryAssistantId)
       : messages;
-    const userMessage = { id: messageId(), role: "user", content };
+    const userMessage = { id: messageId(), role: "user", content,
+      ...(widgetType?{widgetType}:{}),...(attachments.length?{attachments:attachments.map(file=>({name:file.name}))}:{}) };
+    if(attachments.length){attachmentCache.current.set(userMessage.id,attachments);while(attachmentCache.current.size>3)attachmentCache.current.delete(attachmentCache.current.keys().next().value);}
     const assistantMessageId = messageId();
     const requestId = messageId();
     const controller = new AbortController();
@@ -510,13 +547,13 @@ export default function AdminAssistant({ clients }) {
       assistantMessageId,
     };
 
+    const payload={messages:requestMessages,...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
+    let requestBody=JSON.stringify(payload);
+    if(attachments.length){requestBody=new FormData();requestBody.append("payload",JSON.stringify(payload));for(const file of attachments)requestBody.append("files",file);}
     fetch("/api/admin/assistant", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: requestMessages,
-        ...(clientSlug ? { clientSlug } : {}),
-      }),
+      ...(attachments.length?{}:{headers:{"Content-Type":"application/json"}}),
+      body: requestBody,
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -531,6 +568,9 @@ export default function AdminAssistant({ clients }) {
       })
       .then(async (response) => {
         let receivedText = "";
+        let receivedDashboard = false;
+        let receivedOutputId = "";
+        let needsWidgetData = false;
         await readJsonLines(response, (event) => {
           if (activeRequestRef.current?.id !== requestId) return;
           if (event.type === "delta" && typeof event.delta === "string") {
@@ -541,13 +581,18 @@ export default function AdminAssistant({ clients }) {
                 : message
             )));
           }
+          if(event.type==="dashboard"&&validOutput(event.output)){
+            receivedDashboard=true;receivedOutputId=event.output.id;needsWidgetData=event.output.needsData===true;
+            setMessages(current=>current.map(message=>message.id===assistantMessageId?{...message,dashboard:event.output}:message));
+          }
           if (event.type === "error") {
             throw Object.assign(new Error(event.message || "The response stream failed."), { code: event.code });
           }
           if (event.type === "done") {
+            if(receivedOutputId)requestAnimationFrame(()=>dashboardRef.current?.open(receivedOutputId));
             setMessages((current) => current.map((message) => (
               message.id === assistantMessageId
-                ? { ...message, content: receivedText || "No response returned.", pending: false }
+                ? { ...message, content: receivedText || (receivedDashboard ? needsWidgetData ? "More data is needed. See the widget below." : "Your widget is ready in the dashboard below." : "No response returned."), pending: false }
                 : message
             )));
           }
@@ -575,6 +620,7 @@ export default function AdminAssistant({ clients }) {
         setBusy(false);
         window.dispatchEvent(new Event("aoc:ai-usage-changed"));
       });
+    return true;
   }
 
   function retryMessage(assistantMessageId) {
@@ -587,12 +633,9 @@ export default function AdminAssistant({ clients }) {
     ) return;
 
     setError("");
-    sendMessage(previous.content, { retryAssistantId: assistantMessageId });
-  }
-
-  function submitMessage(event) {
-    event.preventDefault();
-    sendMessage(input);
+    const files=attachmentCache.current.get(previous.id)||[];
+    if(previous.attachments?.length&&!files.length){setInput(previous.content);setError("Reattach the original files before retrying this message; file contents are not saved in browser history.");return;}
+    sendMessage(previous.content, {retryAssistantId:assistantMessageId,attachments:files,widgetType:previous.widgetType||""});
   }
 
   return (
@@ -721,6 +764,7 @@ export default function AdminAssistant({ clients }) {
               key={message.id}
               message={message}
               onRetry={retryMessage}
+              onOpenWidget={id=>dashboardRef.current?.open(id)}
               provider={provider}
             />
           ))}
@@ -728,26 +772,9 @@ export default function AdminAssistant({ clients }) {
 
         {error ? <p className={styles.error} role="alert">{error}</p> : null}
 
-        <form className={styles.composer} onSubmit={submitMessage}>
-          <textarea
-            value={input}
-            maxLength={12000}
-            rows={2}
-            disabled={busy}
-            onChange={(event) => setInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            placeholder="Ask a private AOC operations question..."
-          />
-          <button type="submit" disabled={busy || !input.trim()}>
-            {busy ? "Thinking..." : "Ask assistant"}
-          </button>
-        </form>
+        {historyReady ? <AdminAssistantComposer key={activeSessionId} value={input} onChange={setInput} onSend={sendMessage} busy={busy} provider={provider}/> : <p role="status">Loading your admin workspace...</p>}
         <p className={styles.privacyNote}>Private admin session · Responses are not saved to a client workspace.</p>
+        <AdminAssistantDashboard ref={dashboardRef} key={activeSessionId+"-dashboard"} messages={messages} view={sessions.find(session=>session.id===activeSessionId)?.dashboardView} onViewChange={saveDashboardView}/>
         </div>
       </div>
     </section>

@@ -9,6 +9,8 @@ import { isReplyFetch, observeWorkflowStream } from "@/lib/chatkit-workflow";
 import { useClientAiWorkflowActions } from "@/components/portal/client-ai-workflow-store";
 import ClientAiWorkflowCard from "@/components/portal/client-ai-workflow-card";
 import styles from "./chatkit-assistant.module.css";
+import AssistantOutputPanel from "./assistant-output-panel";
+import {OUTPUT_ID} from "@/lib/assistant-output-format";
 
 function conversationDate(value) {
   const date = new Date(value);
@@ -185,6 +187,8 @@ function ChatSurface({
   mode,
   nonce,
   onConversationsChanged,
+  onOutputsChanged,
+  onShowOutput,
   onResponseBusy,
   onThreadChange,
   refreshAccess,
@@ -282,6 +286,9 @@ function ChatSurface({
       attachments: { enabled: Boolean(uploadsEnabled), maxSize: MAX_UPLOAD_BYTES, maxCount: MAX_UPLOAD_COUNT, accept: UPLOAD_ACCEPT } },
     threadItemActions: { feedback: false, retry: true },
     widgets: { onAction: async (action) => {
+      if (action.type === "show_visual_output" && OUTPUT_ID.test(action.payload?.output?.id || "")) {
+        onShowOutput(action.payload.output.id);
+      }
       if (action.type === "download_file" && /^[0-9a-f-]{36}$/i.test(action.payload?.id || "")) {
         window.open(`/api/assistant-files/${action.payload.id}`, "_blank", "noopener,noreferrer");
       }
@@ -297,6 +304,7 @@ function ChatSurface({
     },
     onResponseEnd: () => {
       finishWorkflow("complete");
+      onOutputsChanged();
       window.dispatchEvent(new Event("aoc:ai-usage-changed"));
       void refreshAccess();
       void onConversationsChanged();
@@ -350,6 +358,8 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   const {access,error:accessError,refreshAccess}=useAssistantAccess(clientId);
   const [attempt, setAttempt] = useState(0);
   const [activeThreadId, setActiveThreadId] = useState(null);
+  const [outputRevision, setOutputRevision] = useState(0);
+  const [outputFocus, setOutputFocus] = useState(null);
   const [threadSelectionVersion, setThreadSelectionVersion] = useState(0);
   const [conversationState, setConversationState] = useState({ loading: true, items: [], error: "" });
   const conversationRequest = useRef(0);
@@ -446,13 +456,15 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
     : !access.enabled ? "Your AI assistant is paused. Contact Always Open Commerce to resume access."
       : !domainKey ? "Your assistant is being set up. Please contact Always Open Commerce." : "");
   return (
+    <div className={styles.stack}>
+    {tab === "chat" && access?.enabled && <AssistantOutputPanel clientId={clientId} threadId={activeThreadId} mode={mode} revision={outputRevision} focusRequest={outputFocus?.threadId === activeThreadId && outputFocus?.mode === mode ? outputFocus : null}/>}
     <div className={styles.root}>
       <div className={styles.modeBar}>
         <div className={styles.modeSwitch} role="group" aria-label="Choose what to ask about">
           <button type="button" className={mode === "work" ? styles.modeActive : ""} aria-pressed={mode === "work"} disabled={responseBusy} onClick={() => selectMode("work")}>Work questions</button>
           <button type="button" className={mode === "general" ? styles.modeActive : ""} aria-pressed={mode === "general"} disabled={responseBusy} onClick={() => selectMode("general")}>General chat</button>
         </div>
-        <span className={styles.modeHint}>{mode === "work" ? "Can use your project and Hubstaff context" : "Quick answers without live work data or file tools"}</span>
+        <span className={styles.modeHint}>{mode === "work" ? "Can use your project and Hubstaff context" : "Quick answers and visual outputs without live project data"}</span>
       </div>
       {access?.plan?.configured && !access.plan.canGenerate && <p role="status">{access.plan.message} <a href="/credits">Review plan or request credits</a></p>}
       <div className={styles.toolbar}>
@@ -498,6 +510,8 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
               mode={mode}
               nonce={nonce}
               onConversationsChanged={() => loadConversations(mode)}
+              onOutputsChanged={() => setOutputRevision(v => v + 1)}
+              onShowOutput={(id) => { setOutputFocus(previous => ({id,threadId:activeThreadId,mode,at:(previous?.at||0)+1})); setOutputRevision(v => v + 1); }}
               onResponseBusy={setResponseBusy}
               onThreadChange={setActiveThreadId}
               refreshAccess={refreshAccess}
@@ -509,6 +523,7 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
         </div>
       </div>
       {tab === "library" && <div id="assistant-library" role="tabpanel" aria-labelledby="library-tab" className={styles.content}><ClientLibrary onUseChat={() => setTab("chat")} /></div>}
+    </div>
     </div>
   );
 }
