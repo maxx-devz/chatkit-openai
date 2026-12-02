@@ -176,16 +176,15 @@ export default function ClientPortal({ portalContext, requestedView, initialWebs
               <p>{portal.clientName} · your client workspace</p>
             </header>}
             {children}
-            {portal.view === "dashboard" && portal.permissions.includes(CLIENT_PERMISSIONS.DOCUMENTS_READ) && <ClientOfficialDocuments key={`official-summary:${portalContext.client.id}`} clientId={portalContext.client.id} summary/>}
             {portal.view === "dashboard" && <section className={styles.metrics} aria-label="Account overview">
               <HubstaffMetrics />
             </section>}
+            {portal.view === "dashboard" && portal.permissions.includes(CLIENT_PERMISSIONS.DOCUMENTS_READ) && <ClientOfficialDocuments key={`official-summary:${portalContext.client.id}`} clientId={portalContext.client.id} summary/>}
 
             {portal.view === "dashboard" && (canUseAi ? <ResizableDashboardGrid clientId={portalContext.client.id}
               left={<div className={styles.leftColumn}>
                 <div className={styles.overviewColumn}>
-                  <div id="monthly-time"><HubstaffMonthGlance /></div>
-                  <div id="project-status"><HubstaffProjectProgress canUseAi={canUseAi} /></div>
+                  <div id="project-status"><HubstaffProjectProgress canUseAi={canUseAi} showReviewSummary={false} /></div>
                 </div>
               </div>}
               right={<div className={styles.rightColumn}>
@@ -200,8 +199,7 @@ export default function ClientPortal({ portalContext, requestedView, initialWebs
                 <QuickQuestions questions={quickQuestions} />
               </div>}
             /> : <div className={styles.viewerOverview}>
-              <div id="monthly-time"><HubstaffMonthGlance /></div>
-              <div id="project-status"><HubstaffProjectProgress canUseAi={canUseAi} /></div>
+              <div id="project-status"><HubstaffProjectProgress canUseAi={canUseAi} showReviewSummary={false} /></div>
             </div>)}
             {portal.view === "ai" && <AiAssistantPanel clientId={portalContext.client.id} clientName={portalContext.client.name}
               userId={portalContext.user.id} height="78vh" minHeight={600} />}
