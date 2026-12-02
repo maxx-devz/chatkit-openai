@@ -6,7 +6,7 @@ const report={version:1,id:reportId,title:"Monthly work report",kind:"report",cr
   sections:[{heading:"Next step",body:"Review the work awaiting your feedback."}],notes:["Missing observations remain unavailable."],
   table:{columns:["Category","Hours"],rows:[["SEO",0],["Development",12.5],["Unavailable",null]]},
   charts:[
-    {type:"bar",title:"Hours by category",labels:["SEO","Development","Unavailable"],series:[{name:"Hours",values:[0,12.5,null],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"},
+    {type:"bar",title:"Hours by category",labels:["SEO","Development and Quality Assurance","Unavailable"],series:[{name:"Hours",values:[0,12.5,null],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"},
     {type:"line",title:"Weekly trend",labels:["Week 1","Week 2","Week 3"],series:[{name:"Hours",values:[5,null,7.5],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"},
     {type:"donut",title:"Work distribution",labels:["SEO","Development"],series:[{name:"Hours",values:[0,12.5],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"}
   ]}};
@@ -43,6 +43,9 @@ test("saved reports appear above the intact chat with charts, source periods, ac
   const panel=page.getByRole("region",{name:"Generated dashboard"});
   await expect(panel.getByRole("heading",{name:"Monthly work report"})).toBeVisible();
   await expect(panel.getByRole("img")).toHaveCount(3);
+  const plot=panel.getByRole("region",{name:"Hours by category plot; scroll horizontally for more labels"});
+  await expect(plot.getByText("Development and Quality Assurance",{exact:true})).toBeVisible();
+  expect(await plot.evaluate(el=>el.scrollWidth>=el.clientWidth)).toBe(true);
   await expect(panel.getByText("November 2026 · Source: Synthetic fixture data")).toHaveCount(3);
   await panel.getByText("View chart data",{exact:true}).first().click();
   await expect(panel.getByRole("table",{name:"Hours by category — chart data"})).toBeVisible();
