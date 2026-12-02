@@ -191,6 +191,9 @@ function ChatSurface({
   onShowOutput,
   onResponseBusy,
   onThreadChange,
+  pageScroll,
+  onResumeChat,
+  responseBusy,
   refreshAccess,
   threadSelectionVersion,
   uploadsEnabled,
@@ -334,6 +337,11 @@ function ChatSurface({
     if (!ready) return;
     void setThreadId(activeThreadId);
   }, [activeThreadId, ready, setThreadId, threadSelectionVersion]);
+  // The hosted chat frame owns its internal scrolling. Keep unused space on the
+  // portal page in a new conversation; never inspect or patch its private DOM.
+  const emptyThread = ready && !activeThreadId && !responseBusy;
+  const starterCount = mode === "general" ? 2 : (appearance?.starters?.length ?? 3);
+  const emptyFrameHeight = Math.min(600, 260 + Math.max(3, starterCount) * 48);
   return (
     <div className={styles.surface}>
       <Script
@@ -344,7 +352,17 @@ function ChatSurface({
       />
       {error && <div className={styles.error} role="alert">{error}</div>}
       {!ready && <div className={styles.loading} role="status">Opening your assistant…</div>}
-      <ChatKit control={control} className={styles.chat} />
+      <div className={`${styles.chatViewport} ${emptyThread ? styles.emptyViewport : ""}`}
+        style={{ "--chat-start-height": `${emptyFrameHeight}px` }} data-chat-viewport>
+        {emptyThread && <div className={styles.emptyChatSpace} data-chat-empty-scroll-space aria-hidden="true" />}
+        <div className={styles.chatFrame} data-chat-frame inert={pageScroll}>
+          <ChatKit control={control} className={styles.chat} />
+        </div>
+        {pageScroll && <button type="button" className={styles.pageScrollLayer}
+          aria-label="Resume chat" onClick={onResumeChat}>
+          <span>Page scrolling enabled · Click to resume chat</span>
+        </button>}
+      </div>
       <div className={styles.workflowViewport}><ClientAiWorkflowCard /></div>
     </div>
   );
@@ -355,6 +373,12 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   const [tab, setTab] = useState("chat");
   const [mode, setMode] = useState("work");
   const [responseBusy, setResponseBusy] = useState(false);
+  const [pageScroll, setPageScroll] = useState(false);
+  const scrollToggleRef = useRef(null);
+  function resumeChat() {
+    setPageScroll(false);
+    scrollToggleRef.current?.focus({ preventScroll: true });
+  }
   const {access,error:accessError,refreshAccess}=useAssistantAccess(clientId);
   const [attempt, setAttempt] = useState(0);
   const [activeThreadId, setActiveThreadId] = useState(null);
@@ -396,6 +420,7 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   function selectMode(nextMode) {
     if (nextMode === mode || responseBusy) return;
     modeRef.current = nextMode;
+    setPageScroll(false);
     setMode(nextMode);
     setActiveThreadId(null);
     setThreadSelectionVersion((value) => value + 1);
@@ -403,12 +428,14 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   }
 
   function startNewConversation() {
+    setPageScroll(false);
     setActiveThreadId(null);
     setThreadSelectionVersion((value) => value + 1);
     setTab("chat");
   }
 
   function selectConversation(threadId) {
+    setPageScroll(false);
     setActiveThreadId(threadId);
     setThreadSelectionVersion((value) => value + 1);
     setTab("chat");
@@ -458,7 +485,9 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   return (
     <div className={styles.stack}>
     {tab === "chat" && access?.enabled && <AssistantOutputPanel clientId={clientId} threadId={activeThreadId} mode={mode} revision={outputRevision} focusRequest={outputFocus?.threadId === activeThreadId && outputFocus?.mode === mode ? outputFocus : null}/>}
-    <div className={styles.root}>
+    <div className={styles.root} onKeyDown={(event) => {
+      if (event.key === "Escape" && pageScroll) { event.preventDefault(); resumeChat(); }
+    }}>
       <div className={styles.modeBar}>
         <div className={styles.modeSwitch} role="group" aria-label="Choose what to ask about">
           <button type="button" className={mode === "work" ? styles.modeActive : ""} aria-pressed={mode === "work"} disabled={responseBusy} onClick={() => selectMode("work")}>Work questions</button>
@@ -482,7 +511,10 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
           <button id="library-tab" role="tab" tabIndex={tab === "library" ? 0 : -1} aria-selected={tab === "library"} aria-controls="assistant-library" type="button" onClick={() => setTab("library")}>Library</button>
         </div>
         <span className={styles.allowance}>Private workspace</span>
-        {tab === "chat" && <button className={styles.reload} type="button" aria-label="Reconnect assistant" disabled={responseBusy} onClick={() => { setAttempt((value) => value + 1); void refreshAccess(); }}>Reconnect</button>}
+        {tab === "chat" && !blocked && <button ref={scrollToggleRef} className={styles.scrollToggle} type="button"
+          aria-pressed={pageScroll} title="Scroll the portal page over the chat. Click again or press Escape to resume chatting."
+          onClick={() => setPageScroll(value => !value)}>Scroll page</button>}
+        {tab === "chat" && <button className={styles.reload} type="button" aria-label="Reconnect assistant" disabled={responseBusy} onClick={() => { setPageScroll(false); setAttempt((value) => value + 1); void refreshAccess(); }}>Reconnect</button>}
       </div>
       <div id="assistant-chat" role="tabpanel" aria-labelledby="chat-tab" className={`${styles.content} ${styles.chatPanel}`} hidden={tab !== "chat"}>
         <ConversationSidebar
@@ -514,6 +546,9 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
               onShowOutput={(id) => { setOutputFocus(previous => ({id,threadId:activeThreadId,mode,at:(previous?.at||0)+1})); setOutputRevision(v => v + 1); }}
               onResponseBusy={setResponseBusy}
               onThreadChange={setActiveThreadId}
+              pageScroll={pageScroll}
+              onResumeChat={resumeChat}
+              responseBusy={responseBusy}
               refreshAccess={refreshAccess}
               threadSelectionVersion={threadSelectionVersion}
               uploadsEnabled={access.uploadsEnabled}
