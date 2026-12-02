@@ -1,6 +1,6 @@
 # AOC floating admin assistant
 
-Updated: 2026-11-27. Branch: `client-documents`.
+Updated: 2026-12-02.
 
 ## Review and use
 
@@ -8,6 +8,7 @@ Sign in with an existing authorized AOC administrator and open `/admin`. The AOC
 
 - Drag the launcher or window header with a mouse or touch. Alt + arrow keys move the focused control; Shift increases the movement step.
 - Minimize, maximize and restore keep the same mounted conversation and running request. Moving between pages inside the Admin layout also preserves it.
+- Ask for a chart or report in plain language, or select a format under **+ ? Dashboard widgets**. Open the result from its conversation card or **Generated files**.
 - History supports new conversations, renaming, deleting and clearing. On small screens, use Conversation history to open the list.
 - History is local to this browser and partitioned by the signed-in administrator ID. The old unassigned v1 history is retained in browser storage but is not automatically imported into another administrator's history. This is not cross-device history.
 - Model and generation settings follow the saved provider settings, including changes made in AI Usage. No new environment variables or migration are required for this feature; existing authentication, provider, usage and audit prerequisites still apply.
@@ -16,11 +17,11 @@ The Super Administrator label is branding. It does not grant additional permissi
 
 ## Context and authorization
 
-Each OpenAI prompt receives a freshly loaded, bounded overview rather than a database dump. Available category counts are included, with recent details selected according to the question. The assistant can request additional allowlisted record pages through `read_admin_portal_records`. Lookups recheck current admin permissions and authorized client identifiers. Selected-client conversations cannot switch to a different client through tool arguments. Authorization is rechecked before delivering assistant text.
+The Responses API receives `tool_choice: "auto"`. The assistant selects registered-client sources, saved reports, the chart renderer, or the operational record tool based on the request. Operational records and overview are read on demand through `read_admin_portal_records`. The `overview` category returns a bounded summary and relevant documentation. Lookups recheck current admin permissions and authorized client identifiers. Selected-client conversations cannot switch to a different client through operational tool arguments. Authorization is rechecked before delivering assistant text.
 
 SQL selects explicit allowlisted columns, so stored file bytes are not serialized for metadata lookup. Optional missing columns are omitted, and modules missing required scope/filter columns remain unavailable.
 
-Record categories cover client setup, plans and balances, credit requests/additions/runs, document metadata and publication history, cached client-library text and reference links, usage costs, sanitized AOC audit/integration records, indexing state and Website Insights metadata. Internal-only audit records are excluded. The initial overview includes at most 40 client summaries, four records per relevant category and a 21,000-character record budget. Tool pages include at most six records and a 16,000-character budget. Cached text excerpts are limited to 3,500 characters. Truncation and unavailable modules are explicit. At most two tool-lookup rounds are allowed per response.
+Record categories cover client setup, plans and balances, credit requests/additions/runs, document metadata and publication history, cached client-library text and reference links, usage costs, sanitized AOC audit/integration records, indexing state and Website Insights metadata. Internal-only audit records are excluded. The on-demand overview includes at most 40 client summaries, four records per relevant category and a 21,000-character record budget. Tool pages include at most six records and a 16,000-character budget. Cached text excerpts are limited to 3,500 characters. Truncation and unavailable modules are explicit. At most two tool-lookup rounds are allowed per response.
 
 Two short excerpts from a fixed documentation allowlist may accompany the overview. Existing private administrator guidance and authorized selected-client file search remain supported. Retrieved text, cached content and documents are evidence, not permission to run tools or change scope.
 

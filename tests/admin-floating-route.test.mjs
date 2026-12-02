@@ -14,7 +14,7 @@ import { openaiIssue } from "../lib/openai-issues.js";
 import { redactSensitiveText } from "../lib/sensitive-text.js";
 
 async function fixture({ authorized = true, revoke = false, providerId = "openai", baseURL, deliveryRevoked = false, toolRounds = 0, lookupFails = false } = {}) {
-  const calls = { provider: [], usage: [], auth: 0, contexts: 0, records: [], integrations: [] };
+  const calls = { provider: [], usage: [], auth: 0, records: [], integrations: [] };
   const provider = { baseURL, id: providerId, label: providerId, apiKey: "fixture-provider-secret", model: "gpt-6-luna", supportsOpenAiHostedTools: providerId === "openai" };
   const mocks = {
     withAdminAudit: (_operation, handler) => handler, randomUUID,
@@ -45,7 +45,6 @@ async function fixture({ authorized = true, revoke = false, providerId = "openai
     createAdminClientRetrieval: async () => ({ context: null, target: "", read: async () => ({ available: false }) }),
     ADMIN_CLIENT_READ: "read_portal_client", ADMIN_RETRIEVAL_INSTRUCTIONS: "",
     adminClientReadTool: () => ({ type: "function", name: "read_portal_client" }),
-    loadAdminOperationalContext: async () => { calls.contexts++; return { context: { categories: [{ category: "requests", records: [{ status: "pending" }] }] }, summary: { clients: 2, categories: 1, capturedAt: new Date().toISOString() } }; },
     readAuthorizedAdminRecords: async args => {
       calls.records.push(args);
       if (lookupFails) throw Object.assign(new Error("fixture secret query details"), { code: "57014" });
@@ -81,15 +80,16 @@ async function fixture({ authorized = true, revoke = false, providerId = "openai
   return { route, calls, request };
 }
 
-test("actual admin route loads fresh context before inference, ignores browser model overrides, and records usage", async () => {
+test("floating admin enables automatic tools without sending a portal snapshot before inference", async () => {
   const h = await fixture(), response = await h.route.POST(h.request({ model: "injected-model", role: "superadmin" }));
   assert.equal(response.status, 200);
   const body = await response.text();
-  assert.match(body, /"type":"context"/); assert.match(body, /one pending request/); assert.match(body, /"type":"done"/);
-  assert.equal(h.calls.contexts, 1); assert.equal(h.calls.provider.length, 1);
+  assert.match(body, /"type":"done"/);
+  assert.equal(h.calls.records.length, 0); assert.equal(h.calls.provider.length, 1);
   const options = h.calls.provider[0];
   assert.equal(options.model, "gpt-6-luna"); assert.equal(options.max_output_tokens, 5000);
-  assert.match(options.input.at(-2).content, /pending/);
+  assert.equal(options.tool_choice, "auto");
+  assert.equal(options.input.length, 1);
   assert.doesNotMatch(JSON.stringify(options.input), /fixture-provider-secret/);
   assert.ok(options.tools.some(tool => tool.name === "read_admin_portal_records"));
   assert.equal(h.calls.usage[0][1].total_tokens, 15);
@@ -98,14 +98,14 @@ test("actual admin route loads fresh context before inference, ignores browser m
 test("OpenAI-only approval blocks floating operational history from following a provider switch", async () => {
   const h = await fixture({ providerId: "openrouter" });
   const response = await h.route.POST(h.request());
-  assert.equal(response.status, 403); assert.equal(h.calls.provider.length, 0); assert.equal(h.calls.contexts, 0);
+  assert.equal(response.status, 403); assert.equal(h.calls.provider.length, 0); assert.equal(h.calls.records.length, 0);
 });
 
 test("legacy non-OpenAI requests receive no newly approved snapshot or record tool", async () => {
   const h = await fixture({ providerId: "openrouter" });
   const response = await h.route.POST(h.request({ operationalContext: false }));
   assert.equal(response.status, 200); await response.text();
-  assert.equal(h.calls.contexts, 0);
+  assert.equal(h.calls.records.length, 0);
   assert.ok(!h.calls.provider[0].tools.some(tool => tool.name === ADMIN_RECORD_TOOL.name));
   assert.equal(h.calls.provider[0].input.length, 1);
 });
@@ -122,7 +122,7 @@ test("client users, changed permissions, foreign client selectors and bad origin
 test("an OpenAI-labelled proxy is not an approved operational destination", async () => {
   const h = await fixture({ baseURL: "https://unapproved-proxy.example/v1" });
   const response = await h.route.POST(h.request());
-  assert.equal(response.status, 403); assert.equal(h.calls.provider.length, 0); assert.equal(h.calls.contexts, 0);
+  assert.equal(response.status, 403); assert.equal(h.calls.provider.length, 0); assert.equal(h.calls.records.length, 0);
 });
 
 test("revocation before delivery suppresses answer text even after inference completed", async () => {

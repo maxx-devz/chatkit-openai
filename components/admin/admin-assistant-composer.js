@@ -76,7 +76,7 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,disab
     event.preventDefault();if(busy||disabled||!value.trim())return;
     if(onSend(value,{attachments:files,widgetType:selected?.id||""})!==false){setFiles([]);setMenu("");setError("");}
   }
-  return <form className={styles.composer} onSubmit={submit} onKeyDown={keyDown} ref={root} onBlur={event=>{
+  return <form data-admin-assistant-composer className={styles.composer} onSubmit={submit} onKeyDown={keyDown} ref={root} onBlur={event=>{
     if(!event.currentTarget.contains(event.relatedTarget))setMenu("");
   }}>
     <div className={styles.inputShell}>
@@ -108,7 +108,7 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,disab
         </div>
       </div>
       <p className={styles.srOnly} id={hintId}>Use the plus button for attachments, or type @ to choose a widget. Enter sends your message. Shift+Enter starts a new line.</p>
-      {menu&&<div className={styles.popup} ref={popup} id={popupId} role={menu==="mentions"?"listbox":"menu"} aria-label={menu==="root"?"Add to your message":"Dashboard widgets"} onKeyDown={menuKey}>
+      {menu&&<div data-admin-assistant-menu className={styles.popup} ref={popup} id={popupId} role={menu==="mentions"?"listbox":"menu"} aria-label={menu==="root"?"Add to your message":"Dashboard widgets"} onKeyDown={menuKey}>
         {menu==="root"?<>
           <p className={styles.menuTitle}>Add to your message</p>
           <button type="button" role="menuitem" onClick={()=>{setMenu("");fileInput.current.click();}}><span className={styles.menuIcon}><WidgetIcon name="upload"/></span><span><strong>Upload files</strong><small>Documents, data and images</small></span></button>

@@ -77,7 +77,7 @@ test("launcher and restored window stay inside desktop and mobile bounds; histor
   assert.notEqual(assistantHistoryKey("admin-A"), assistantHistoryKey("admin-B"));
 });
 
-test("before-prompt details follow the question while all categories retain explicit counts", () => {
+test("overview details follow the question while all categories retain explicit counts", () => {
   assert.ok(adminRecordCategories("What files did we share?").has("uploaded_documents"));
   assert.equal(adminRecordCategories("hello").has("client_library"), false);
   assert.ok(adminRecordCategories("What is the token cost?").has("costs"));

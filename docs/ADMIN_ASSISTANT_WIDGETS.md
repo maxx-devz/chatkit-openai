@@ -43,11 +43,10 @@ after reload, reattach the source files to retry an attachment request.
 
 The existing origin check, AOC admin authorization, selected-client lookup,
 site-wide provider/model, company knowledge and admin usage audit remain in use.
-Only an explicitly selected or recognised @ widget adds the local function tool.
-The provider returns typed arguments for render_admin_dashboard; the server
-validates and redacts the output after confirmed stream completion and emits a
-dashboard NDJSON event. Rendering is local and does not trigger a second model
-request. A missing dataset may produce a clarifying text reply instead of a block.
+The renderer is available by default with `tool_choice: "auto"`. A selection or
+recognized @mention narrows the output format. The server validates and redacts
+completed renderer output and emits a dashboard event. Opening the preview uses
+the saved output in the browser. Missing evidence can produce a clarifying reply.
 
 Charts reuse zero/null handling, finite number checks, source/period labels,
 accessible data tables and CSV formula protection. HTML drafts are static,
@@ -72,12 +71,10 @@ require a separately authorized live request; offline results do not establish t
 
 ## Verified Hubstaff hour widgets
 
-Selecting a widget and asking about project hours now uses a dedicated, read-only
-admin data adapter before model generation. It loads the current portal client
-bindings from PostgreSQL and reads the assigned Hubstaff projects with the existing
-paginated report adapter. "All AOC operations" includes all portal clients within
-the bounded report; a selected client restricts the database query to that slug.
-It never accepts organization/project IDs from model arguments.
+The assistant can call the read-only hours report tool from an ordinary request.
+The backend resolves the registered client and assigned Hubstaff project. Explicit
+all-client reports use bounded pages. Organization and project IDs are resolved
+server-side.
 
 Current-month hours are the default and the displayed date range is explicit.
 Named historical months, years and explicit ISO date ranges are supported up to
@@ -96,11 +93,9 @@ deferred/unavailable rows are marked and partial coverage is explicit. Selecting
 a client narrows the report. The existing Hubstaff adapter caches data for up to
 60 seconds.
 
-These verified widgets are built directly from the returned data for all six
-presentation types, without an OpenAI/OpenRouter request. The existing admin
-operation audit remains; no provider token/cost event is created for a local
-report. Uploaded/supplied numeric datasets and AI credits/API budget questions
-remain on their own assistant paths.
+A model may read connected evidence before calling the renderer, with each
+model call recorded in AI usage. Open, reopen and download the resulting preview
+without another model call.
 
 ## Model-generated widget reliability
 
@@ -124,24 +119,12 @@ it does not validate a provider account's live inference behavior or quota.
 
 ## Placement and saved display state
 
-Admin widgets render below the conversation and input composer. Each saved widget
-reply has a **View preview below** button that scrolls to and reopens its output.
+Open a saved output from its chat card or **Generated files** in the floating
+window. Close the preview or press Escape to return to the conversation. Each
+conversation has its own generated files, saved under the current administrator
+in this browser. Opening a preview or downloading an existing output does not
+call the model again.
 
-Fullscreen uses a separate dialog while the inline preview remains mounted.
-Close, Escape and Restore return to the original inline view; closing fullscreen
-does not mark the saved widget as closed. Native inline chart-data disclosures
-and the existing preview iframe remain intact during fullscreen.
-
-Closing an inline widget folds it into a compact, named card with **Reopen
-preview**. It never deletes the saved output. Minimized/closed cards, selected
-saved widgets and the visible widget list are stored with that conversation in
-the existing browser history record. Switching chats restores each chat's own
-view. Fullscreen itself is temporary and is not restored in another conversation.
-
-At most four widgets are displayed together; the dropdown and per-message
-preview buttons can reopen older outputs saved in the conversation. Display
-actions do not call an AI provider. Follow-up message history includes bounded
-saved-widget metadata (title, format, saved state and below-chat location), so
-the assistant can identify an existing preview after it is closed or reopened.
-This metadata does not grant extra project access or supply the full generated
-HTML as model context.
+For a revision, the assistant can read a bounded copy of the saved output and
+reuse its source, client and reporting period. Saved browser data does not
+authorize further access to a client or connected source.

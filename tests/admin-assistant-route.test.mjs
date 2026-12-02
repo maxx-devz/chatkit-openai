@@ -16,7 +16,7 @@ async function fixture({denied=false,events,providerId="openai",evidence=null,re
   const eventList=events||[{type:"response.output_item.done",item:output},{type:"response.completed",response:{output:[output],usage:{input_tokens:25,output_tokens:80,total_tokens:105}}}];
   const f={
     withAdminAudit:(_name,handler)=>handler, ADMIN_RECORD_TOOL,
-    loadAdminOperationalContext:async()=>null,readAuthorizedAdminRecords:async()=>({records:[]}),
+    readAuthorizedAdminRecords:async()=>({records:[]}),
     resolveAdminContext:async()=>{state.order.push("auth");if(denied)throw Object.assign(new Error("Forbidden"),{publicDetails:{status:403,message:"Forbidden"}});return {admin:{id:"fixture-admin"}};},
     loadAdminHourEvidence:async()=>evidence,
     createAdminClientRetrieval:async()=>retrieval||({enabled:false,target:"",website:null,context:null,read:async()=>({available:false})}),
@@ -88,13 +88,14 @@ test("invalid widget or unsupported provider file input fails before paid infere
  }
 });
 
-test("ordinary chart requests use the model's supported renderer without a dropdown or keyword bypass",async()=>{
+test("ordinary chart requests in the floating assistant render without a dropdown or keyword bypass",async()=>{
  const f=await fixture();try{
- const response=await f.route.POST(request({messages:[{role:"user",content:"Show the distribution of these figures: A=0 B=10."}]}));
+ const response=await f.route.POST(request({operationalContext:true,messages:[{role:"user",content:"Show the distribution of these figures: A=0 B=10."}]}));
  const events=(await response.text()).trim().split("\n").map(JSON.parse);
  const output=events.find(event=>event.type==="dashboard").output;
  assert.equal(output.kind,"report");assert.deepEqual(output.content.charts[0].series[0].values,[0,10]);
  assert.equal(output.context.query,"Show the distribution of these figures: A=0 B=10.");
+ assert.equal(f.state.calls[0].tool_choice,"auto");
  assert.equal(events.at(-1).type,"done");assert.equal(f.state.calls.length,1);assert.equal(f.state.usage.length,1);
  }finally{f.cleanup();}
 });
@@ -147,7 +148,7 @@ test("source orchestration allows several distinct reads and reserves a final vi
  turns.push(makeTurn(makeVisual()));
  const f=await fixture({retrieval:{enabled:true,read:async command=>{reads.push(command);return {available:true,items:[],hasMore:true,nextOffset:command.offset+8};}},turns});
  try{
- const response=await f.route.POST(request({messages:[{role:"user",content:"Review Alpha's recent work and make a report."}]}));
+ const response=await f.route.POST(request({operationalContext:true,messages:[{role:"user",content:"Review Alpha's recent work and make a report."}]}));
  const events=(await response.text()).trim().split("\n").map(JSON.parse);
  assert.equal(f.state.calls.length,6);assert.equal(reads.length,5);assert.equal(f.state.usage.length,6);
  assert.ok(!f.state.calls[5].tools.some(tool=>tool.name==="read_portal_client"));
@@ -195,7 +196,7 @@ test("sample follow-ups reach the planner with prior context and no forced live 
  const response=await f.route.POST(request({messages}));const text=await response.text();
  assert.match(text,/supplied sample has no names/);assert.equal(f.state.calls.length,1);
  assert.ok(f.state.calls[0].input.some(item=>item.role==="user"&&item.content===messages.at(-1).content));
- assert.match(f.state.calls[0].instructions,/real people cannot be inferred/);
+ assert.match(f.state.calls[0].instructions,/never infer real employees from them/);
  assert.doesNotMatch(text,/specify Hubstaff|provide the reporting date range/);
  }finally{f.cleanup();}
 });

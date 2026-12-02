@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-async function fixture(page, { denied = false, failFirst = false } = {}) {
+async function fixture(page, { denied = false, failFirst = false, output = null } = {}) {
   let admin = { id: "owner-A", name: "Synthetic Owner" }, release, provider = "openai";
   const gate = new Promise(resolve => { release = resolve; });
   const calls = { posts: [], providers: 0 };
@@ -23,7 +23,8 @@ async function fixture(page, { denied = false, failFirst = false } = {}) {
         { type: "status", phase: "thinking", message: "Preparing the answer from the available records" },
 
         { type: "context", summary: { capturedAt: new Date().toISOString(), clients: 2, categories: 10 } },
-        { type: "delta", delta: "There is one pending credit request for Alpha." },
+        ...(output ? [{ type: "dashboard", output }] : []),
+        { type: "delta", delta: output ? "Open the generated chart." : "There is one pending credit request for Alpha." },
         { type: "done", model: "gpt-6-luna" },
       ];
       try { return await route.fulfill({ contentType: "application/x-ndjson", body: response.map(item => JSON.stringify(item)).join("\n") + "\n" }); } catch { return; }
@@ -156,4 +157,36 @@ test("lookup failure clears progress, shows a reference and can be retried", asy
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   await expect(input).toBeEnabled();
   expect(h.calls.posts).toHaveLength(2);
+});
+
+test("line-chart selection and preview work inside the floating window", async ({ page }) => {
+  const output = {
+    version: 1,
+    id: "40cc95ac-79a3-4f62-bac7-c28de16e2e0a",
+    title: "Sample trends",
+    kind: "report",
+    createdAt: "2026-12-02T00:00:00Z",
+    content: {
+      summary: "Sample tracked hours", metrics: [], sections: [], notes: [], table: null,
+      charts: [{
+        type: "line", title: "Tracked hours", labels: ["January", "February", "March"],
+        series: [{ name: "Hours", values: [12, 18, 15], color: "" }],
+        unit: "hours", source: "Fixture", period: "Jan?Mar",
+      }],
+    },
+  };
+  const h = await fixture(page, { output });
+  h.release();
+  await launcher(page).click();
+  const assistant = dialog(page);
+  await assistant.getByRole("button", { name: "Add files or widgets" }).click();
+  await assistant.getByRole("menuitem", { name: /Dashboard widgets/ }).click();
+  await assistant.getByRole("menuitem", { name: /Line chart/ }).click({ timeout: 5000 });
+  const input = assistant.getByRole("combobox", { name: "Message AOC Admin Assistant" });
+  await input.press("End");
+  await input.pressSequentially(" Plot January 12, February 18 and March 15.");
+  await assistant.getByRole("button", { name: "Ask assistant" }).click();
+  await assistant.getByRole("button", { name: "Open preview: Sample trends" }).click();
+  await expect(page.getByText("Tracked hours", { exact: true }).first()).toBeVisible();
+  expect(h.calls.posts[0]).toMatchObject({ operationalContext: true, widgetType: "line" });
 });

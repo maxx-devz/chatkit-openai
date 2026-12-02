@@ -10,7 +10,10 @@ async function fixture() {
   const mocks = {
     loadAdminDashboard: async () => { if (!permitted) throw Object.assign(new Error("Denied"), { publicDetails: { status: 403 } }); return { admin: { id: "7", name: "Owner" }, clients }; },
     databasePool: {}, environmentSecrets: () => [], redactSensitiveText: value => value,
-    readAdminSnapshot: async (_db, scope) => ({ available: ["plans"], categories: [], clients: scope }),
+    readAdminSnapshot: async (_db, scope, options) => {
+      reads.push({ scope, options });
+      return { available: ["plans"], categories: [] };
+    },
     readAdminRecordPage: async (_db, scope, args, options) => { reads.push({ scope, args, options }); return { records: [] }; },
     validateAdminRecordQuery, redactAdminEvidence, path: { join: (...parts) => parts.join("/") }, readFile: async () => "Static portal documentation.",
   };
@@ -44,13 +47,22 @@ test("all-AOC lookup can narrow to an authorized client but cannot invent one", 
   assert.equal(h.reads.length, 1);
 });
 
-test("every prompt gets fresh scoped context; bootstrap exposes only identity and client selectors", async () => {
+test("overview is scoped on demand and bootstrap exposes only identity and client selectors", async () => {
   const h = await fixture();
   const bootstrap = await h.module.loadAdminAssistantBootstrap({});
   assert.deepEqual(Object.keys(bootstrap.admin), ["id", "name"]);
-  const data = await h.module.loadAdminOperationalContext({}, { id: "2", slug: "beta" }, "credit requests");
-  assert.equal(data.summary.clients, 1); assert.ok(data.summary.capturedAt);
-  assert.ok(data.context.documentation.length); assert.ok(data.context.limitations.length);
+  assert.equal(h.reads.length, 0);
+  const args = { category: "overview", query: "credit requests", client_slug: null, offset: 0 };
+  const data = await h.module.readAuthorizedAdminRecords({}, args, { id: "2", slug: "beta" });
+  assert.equal(data.clientCount, 1);
+  assert.ok(data.capturedAt);
+  assert.deepEqual(data.scope, { client: "beta" });
+  assert.equal(h.reads[0].options.allowGlobal, false);
+  assert.ok(data.documentation.length);
+  assert.ok(data.limitations.length);
+  await assert.rejects(h.module.readAuthorizedAdminRecords({}, { ...args, offset: 1 }, null));
+  await assert.rejects(h.module.readAuthorizedAdminRecords({}, { ...args, client_slug: "alpha" }, { id: "2", slug: "beta" }));
   h.revoke();
-  await assert.rejects(h.module.loadAdminOperationalContext({}, null, "requests"));
+  await assert.rejects(h.module.readAuthorizedAdminRecords({}, args, null));
+  assert.equal(h.reads.length, 1);
 });
