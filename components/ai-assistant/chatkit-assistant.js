@@ -14,6 +14,13 @@ import {
 } from "@/components/portal/client-ai-workflow-store";
 import ClientAiWorkflowCard from "@/components/portal/client-ai-workflow-card";
 import styles from "./chatkit-assistant.module.css";
+import AssistantOutputPanel from "./assistant-output-panel";
+import {OUTPUT_ID} from "@/lib/assistant-output-format";
+
+const CONVERSATION_SIDEBAR_DEFAULT = 188;
+const CONVERSATION_SIDEBAR_MIN = 176;
+const CONVERSATION_SIDEBAR_MAX = 420;
+const CONVERSATION_SIDEBAR_COLLAPSE_AT = 112;
 
 function conversationDate(value) {
   const date = new Date(value);
@@ -21,7 +28,7 @@ function conversationDate(value) {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
 }
 
-function ConversationSidebar({ activeId, mode, onDelete, onNew, onRename, onSelect, onReload, state }) {
+function ConversationSidebar({ activeId, collapsed, mode, onDelete, onNew, onRename, onSelect, onReload, state }) {
   const [editingId, setEditingId] = useState("");
   const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
@@ -50,7 +57,7 @@ function ConversationSidebar({ activeId, mode, onDelete, onNew, onRename, onSele
   }
 
   return (
-    <aside className={styles.conversationSidebar} aria-label="Conversation history">
+    <aside className={`${styles.conversationSidebar} ${collapsed ? styles.conversationSidebarCollapsed : ""}`} aria-label="Conversation history">
       <div className={styles.conversationHeader}>
         <div><span>{mode === "work" ? "Work questions" : "General chat"}</span><h3>Conversations</h3></div>
         <button type="button" onClick={onNew} aria-label="Start a new conversation" title="New conversation">+</button>
@@ -190,8 +197,13 @@ function ChatSurface({
   mode,
   nonce,
   onConversationsChanged,
+  onOutputsChanged,
+  onShowOutput,
   onResponseBusy,
   onThreadChange,
+  pageScroll,
+  onResumeChat,
+  responseBusy,
   refreshAccess,
   threadSelectionVersion,
   uploadsEnabled,
@@ -287,6 +299,9 @@ function ChatSurface({
       attachments: { enabled: Boolean(uploadsEnabled), maxSize: MAX_UPLOAD_BYTES, maxCount: MAX_UPLOAD_COUNT, accept: UPLOAD_ACCEPT } },
     threadItemActions: { feedback: false, retry: true },
     widgets: { onAction: async (action) => {
+      if (action.type === "show_visual_output" && OUTPUT_ID.test(action.payload?.output?.id || "")) {
+        onShowOutput(action.payload.output.id);
+      }
       if (action.type === "download_file" && /^[0-9a-f-]{36}$/i.test(action.payload?.id || "")) {
         window.open(`/api/assistant-files/${action.payload.id}`, "_blank", "noopener,noreferrer");
       }
@@ -302,6 +317,7 @@ function ChatSurface({
     },
     onResponseEnd: () => {
       finishWorkflow("complete");
+      onOutputsChanged();
       window.dispatchEvent(new Event("aoc:ai-usage-changed"));
       void refreshAccess();
       void onConversationsChanged();
@@ -331,6 +347,11 @@ function ChatSurface({
     if (!ready) return;
     void setThreadId(activeThreadId);
   }, [activeThreadId, ready, setThreadId, threadSelectionVersion]);
+  // The hosted chat frame owns its internal scrolling. Keep unused space on the
+  // portal page in a new conversation; never inspect or patch its private DOM.
+  const emptyThread = ready && !activeThreadId && !responseBusy;
+  const starterCount = mode === "general" ? 2 : (appearance?.starters?.length ?? 3);
+  const emptyFrameHeight = Math.min(600, 260 + Math.max(3, starterCount) * 48);
   return (
     <div className={styles.surface}>
       <Script
@@ -341,12 +362,22 @@ function ChatSurface({
       />
       {error && <div className={styles.error} role="alert">{error}</div>}
       {!ready && <div className={styles.loading} role="status">Opening your assistant…</div>}
+      <div className={`${styles.chatViewport} ${emptyThread ? styles.emptyViewport : ""}`}
+        style={{ "--chat-start-height": `${emptyFrameHeight}px` }} data-chat-viewport>
+        {emptyThread && <div className={styles.emptyChatSpace} data-chat-empty-scroll-space aria-hidden="true" />}
+        <div className={styles.chatFrame} data-chat-frame inert={pageScroll}>
+          <ChatKit control={control} className={styles.chat} />
+        </div>
+        {pageScroll && <button type="button" className={styles.pageScrollLayer}
+          aria-label="Resume chat" onClick={onResumeChat}>
+          <span>Page scrolling enabled · Click to resume chat</span>
+        </button>}
+      </div>
       {PORTAL_CONFIG.assistantPanel.waitingType === "flying_plane" && (
         <ClientAiWorkflowProvider value={workflow}>
           <div className={styles.workflowViewport}><ClientAiWorkflowCard /></div>
         </ClientAiWorkflowProvider>
       )}
-      <ChatKit control={control} className={styles.chat} />
     </div>
   );
 }
@@ -358,14 +389,92 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   const [tab, setTab] = useState("chat");
   const [mode, setMode] = useState("work");
   const [responseBusy, setResponseBusy] = useState(false);
+  const [pageScroll, setPageScroll] = useState(false);
+  const scrollToggleRef = useRef(null);
+  function resumeChat() {
+    setPageScroll(false);
+    scrollToggleRef.current?.focus({ preventScroll: true });
+  }
   const {access,error:accessError,refreshAccess}=useAssistantAccess(clientId);
   const [attempt, setAttempt] = useState(0);
   const [activeThreadId, setActiveThreadId] = useState(null);
+  const [outputRevision, setOutputRevision] = useState(0);
+  const [outputFocus, setOutputFocus] = useState(null);
   const [threadSelectionVersion, setThreadSelectionVersion] = useState(0);
   const [conversationState, setConversationState] = useState({ loading: true, items: [], error: "" });
+  const [sidebarLayout, setSidebarLayout] = useState({ collapsed: false, width: CONVERSATION_SIDEBAR_DEFAULT });
+  const sidebarStorageClient = useRef(null);
+  const chatPanelRef = useRef(null);
+  const resizePointer = useRef(null);
   const conversationRequest = useRef(0);
   const conversationPending = useRef(null);
   const modeRef = useRef("work");
+  useEffect(() => {
+    if (sidebarStorageClient.current !== clientId) {
+      sidebarStorageClient.current = clientId;
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(`aoc-conversation-sidebar-v1:${clientId}`) || "null");
+        const width = Number(saved?.width);
+        setSidebarLayout({
+          collapsed: saved?.collapsed === true,
+          width: Number.isFinite(width)
+            ? Math.min(CONVERSATION_SIDEBAR_MAX, Math.max(CONVERSATION_SIDEBAR_MIN, Math.round(width)))
+            : CONVERSATION_SIDEBAR_DEFAULT,
+        });
+      } catch {
+        setSidebarLayout({ collapsed: false, width: CONVERSATION_SIDEBAR_DEFAULT });
+      }
+      return;
+    }
+    try {
+      window.localStorage.setItem(`aoc-conversation-sidebar-v1:${clientId}`, JSON.stringify(sidebarLayout));
+    } catch {
+      // Storage can be unavailable in private browsing; resizing still works for this page.
+    }
+  }, [clientId, sidebarLayout]);
+
+  const sidebarMaximum = useCallback(() => {
+    const panelWidth = chatPanelRef.current?.getBoundingClientRect().width || 0;
+    return Math.min(CONVERSATION_SIDEBAR_MAX, Math.max(CONVERSATION_SIDEBAR_MIN, panelWidth - 360));
+  }, []);
+  const resizeSidebar = useCallback((clientX) => {
+    const bounds = chatPanelRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const requested = clientX - bounds.left;
+    if (requested < CONVERSATION_SIDEBAR_COLLAPSE_AT) {
+      setSidebarLayout((current) => ({ ...current, collapsed: true }));
+      return;
+    }
+    const width = Math.min(sidebarMaximum(), Math.max(CONVERSATION_SIDEBAR_MIN, Math.round(requested)));
+    setSidebarLayout({ collapsed: false, width });
+  }, [sidebarMaximum]);
+  const finishSidebarResize = useCallback((event) => {
+    const active = resizePointer.current;
+    if (!active || (event.pointerId != null && event.pointerId !== active.pointerId)) return;
+    try { active.element.releasePointerCapture(active.pointerId); } catch {}
+    resizePointer.current = null;
+  }, []);
+  const startSidebarResize = useCallback((event) => {
+    if (event.button !== 0 || sidebarLayout.collapsed) return;
+    event.preventDefault();
+    resizePointer.current = { element: event.currentTarget, pointerId: event.pointerId };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeSidebar(event.clientX);
+  }, [resizeSidebar, sidebarLayout.collapsed]);
+  const handleSidebarResizeKey = useCallback((event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Home" || (event.key === "ArrowLeft" && sidebarLayout.width <= CONVERSATION_SIDEBAR_MIN)) {
+      setSidebarLayout((current) => ({ ...current, collapsed: true }));
+      return;
+    }
+    const maximum = sidebarMaximum();
+    const width = event.key === "End" ? maximum : Math.min(maximum, Math.max(
+      CONVERSATION_SIDEBAR_MIN,
+      sidebarLayout.width + (event.key === "ArrowRight" ? 24 : -24),
+    ));
+    setSidebarLayout({ collapsed: false, width });
+  }, [sidebarLayout.width, sidebarMaximum]);
   const loadConversations = useCallback(async (selectedMode = mode) => {
     if (selectedMode !== modeRef.current) return;
     if (conversationPending.current?.mode === selectedMode) return conversationPending.current.promise;
@@ -397,6 +506,7 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   function selectMode(nextMode) {
     if (nextMode === mode || responseBusy) return;
     modeRef.current = nextMode;
+    setPageScroll(false);
     setMode(nextMode);
     setActiveThreadId(null);
     setThreadSelectionVersion((value) => value + 1);
@@ -404,12 +514,14 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
   }
 
   function startNewConversation() {
+    setPageScroll(false);
     setActiveThreadId(null);
     setThreadSelectionVersion((value) => value + 1);
     setTab("chat");
   }
 
   function selectConversation(threadId) {
+    setPageScroll(false);
     setActiveThreadId(threadId);
     setThreadSelectionVersion((value) => value + 1);
     setTab("chat");
@@ -457,13 +569,17 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
     : !access.enabled ? "Your AI assistant is paused. Contact Always Open Commerce to resume access."
       : !domainKey ? "Your assistant is being set up. Please contact Always Open Commerce." : "");
   return (
-    <div className={styles.root}>
+    <div className={styles.stack}>
+    {tab === "chat" && access?.enabled && <AssistantOutputPanel clientId={clientId} threadId={activeThreadId} mode={mode} revision={outputRevision} focusRequest={outputFocus?.threadId === activeThreadId && outputFocus?.mode === mode ? outputFocus : null}/>}
+    <div className={styles.root} onKeyDown={(event) => {
+      if (event.key === "Escape" && pageScroll) { event.preventDefault(); resumeChat(); }
+    }}>
       <div className={styles.modeBar}>
         <div className={styles.modeSwitch} role="group" aria-label="Choose what to ask about">
           <button type="button" className={mode === "work" ? styles.modeActive : ""} aria-pressed={mode === "work"} disabled={responseBusy} onClick={() => selectMode("work")}>Work questions</button>
           <button type="button" className={mode === "general" ? styles.modeActive : ""} aria-pressed={mode === "general"} disabled={responseBusy} onClick={() => selectMode("general")}>General chat</button>
         </div>
-        <span className={styles.modeHint}>{mode === "work" ? "Can use your project and Hubstaff context" : "Quick answers without live work data or file tools"}</span>
+        <span className={styles.modeHint}>{mode === "work" ? "Can use your project and Hubstaff context" : "Quick answers and visual outputs without live project data"}</span>
       </div>
       {access?.plan?.configured && !access.plan.canGenerate && (
         <p role="status">
@@ -488,11 +604,17 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
           <button id="library-tab" role="tab" tabIndex={tab === "library" ? 0 : -1} aria-selected={tab === "library"} aria-controls="assistant-library" type="button" onClick={() => setTab("library")}>Library</button>
         </div>
         <span className={styles.allowance}>Private workspace</span>
-        {tab === "chat" && <button className={styles.reload} type="button" aria-label="Reconnect assistant" disabled={responseBusy} onClick={() => { setAttempt((value) => value + 1); void refreshAccess(); }}>Reconnect</button>}
+        {tab === "chat" && !blocked && <button ref={scrollToggleRef} className={styles.scrollToggle} type="button"
+          aria-pressed={pageScroll} title="Scroll the portal page over the chat. Click again or press Escape to resume chatting."
+          onClick={() => setPageScroll(value => !value)}>Scroll page</button>}
+        {tab === "chat" && <button className={styles.reload} type="button" aria-label="Reconnect assistant" disabled={responseBusy} onClick={() => { setPageScroll(false); setAttempt((value) => value + 1); void refreshAccess(); }}>Reconnect</button>}
       </div>
-      <div id="assistant-chat" role="tabpanel" aria-labelledby="chat-tab" className={`${styles.content} ${styles.chatPanel}`} hidden={tab !== "chat"}>
+      <div id="assistant-chat" ref={chatPanelRef} role="tabpanel" aria-labelledby="chat-tab"
+        className={`${styles.content} ${styles.chatPanel} ${sidebarLayout.collapsed ? styles.chatPanelCollapsed : ""}`}
+        style={{ "--conversation-sidebar-width": `${sidebarLayout.width}px` }} hidden={tab !== "chat"}>
         <ConversationSidebar
           activeId={activeThreadId}
+          collapsed={sidebarLayout.collapsed}
           mode={mode}
           state={conversationState}
           onDelete={(conversation) => void deleteConversation(conversation)}
@@ -504,6 +626,33 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
           onRename={renameConversation}
           onSelect={selectConversation}
         />
+        <div className={`${styles.conversationResizeRail} ${sidebarLayout.collapsed ? styles.conversationResizeRailCollapsed : ""}`}
+          {...(!sidebarLayout.collapsed ? {
+            role: "separator",
+            tabIndex: 0,
+            "aria-label": "Resize conversation history",
+            "aria-orientation": "vertical",
+            "aria-valuemin": CONVERSATION_SIDEBAR_MIN,
+            "aria-valuemax": sidebarMaximum(),
+            "aria-valuenow": sidebarLayout.width,
+            "aria-valuetext": `${sidebarLayout.width} pixels wide. Drag left to hide or right to show more of conversation names.`,
+            title: "Drag left to hide or right to widen conversation history",
+          } : {})}
+          onDoubleClick={() => setSidebarLayout((current) => ({ ...current, collapsed: true }))}
+          onKeyDown={handleSidebarResizeKey}
+          onPointerDown={startSidebarResize}
+          onPointerMove={(event) => { if (resizePointer.current?.pointerId === event.pointerId) resizeSidebar(event.clientX); }}
+          onPointerUp={finishSidebarResize}
+          onPointerCancel={finishSidebarResize}>
+          {sidebarLayout.collapsed ? (
+            <button type="button" className={styles.conversationRestore} aria-label="Show conversation history"
+              title="Show conversation history" onClick={() => setSidebarLayout((current) => ({ ...current, collapsed: false }))}>
+              <span className={styles.hamburgerIcon} aria-hidden="true"><i /><i /><i /></span>
+            </button>
+          ) : (
+            <span className={styles.resizeGrip} aria-hidden="true"><i /><i /><i /></span>
+          )}
+        </div>
         <div className={styles.chatStage}>
           {blocked ? <div className={styles.state} role="status">{blocked}</div> : (
             <ChatSurface
@@ -516,8 +665,13 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
               mode={mode}
               nonce={nonce}
               onConversationsChanged={() => loadConversations(mode)}
+              onOutputsChanged={() => setOutputRevision(v => v + 1)}
+              onShowOutput={(id) => { setOutputFocus(previous => ({id,threadId:activeThreadId,mode,at:(previous?.at||0)+1})); setOutputRevision(v => v + 1); }}
               onResponseBusy={setResponseBusy}
               onThreadChange={setActiveThreadId}
+              pageScroll={pageScroll}
+              onResumeChat={resumeChat}
+              responseBusy={responseBusy}
               refreshAccess={refreshAccess}
               threadSelectionVersion={threadSelectionVersion}
               uploadsEnabled={access.uploadsEnabled}
@@ -527,6 +681,7 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
         </div>
       </div>
       {tab === "library" && <div id="assistant-library" role="tabpanel" aria-labelledby="library-tab" className={styles.content}><ClientLibrary onUseChat={() => setTab("chat")} /></div>}
+    </div>
     </div>
   );
 }

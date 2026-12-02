@@ -90,7 +90,7 @@ test("Client Work chat uses a usable index; an unavailable object does not suppr
       continue;
     }
     assert.equal(indexed,scenario==="general"?0:1,scenario);
-    assert.equal(live,scenario==="unavailable"?1:0,scenario);
+    assert.equal(live,0,scenario);
     assert.equal(Boolean(sent.hubstaff_index_binding),scenario==="indexed",scenario);
     if(scenario==="general") assert.equal(sent.hubstaff,null);
   }

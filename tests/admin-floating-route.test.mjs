@@ -2,7 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { runAdminReadTools } from "../lib/admin-assistant-runner.js";
+import { consumeAdminResponse } from "../lib/admin-response-stream.js";
+import { readAdminAssistantRequest, adminFileInput } from "../lib/admin-assistant-files.js";
+import { adminVisualTool, adminVisualInstructions, parseAdminVisual, adminWidgetNotice } from "../lib/admin-assistant-visuals.js";
+import { widgetById, activeWidget } from "../lib/admin-assistant-widgets.js";
+import { adminOutputContext } from "../lib/admin-assistant-context.js";
+import { createAdminSavedOutputs, adminSavedOutputTool, ADMIN_SAVED_OUTPUT_READ } from "../lib/admin-saved-outputs.js";
+import { websitePreviewIssue } from "../lib/admin-website-evidence.js";
 import { ADMIN_RECORD_TOOL } from "../lib/admin-assistant-records.js";
 import { openaiIssue } from "../lib/openai-issues.js";
 import { redactSensitiveText } from "../lib/sensitive-text.js";
@@ -13,14 +19,14 @@ async function fixture({ authorized = true, revoke = false, providerId = "openai
   const mocks = {
     withAdminAudit: (_operation, handler) => handler, randomUUID,
     OpenAI: class { constructor() { this.responses = { create: options => {
-      calls.provider.push(options);
+      calls.provider.push(structuredClone(options));
       return { withResponse: async () => ({ request_id: "fixture-request", data: (async function* () {
         const usage = { input_tokens: 10, output_tokens: 5, total_tokens: 15 };
-        if (calls.provider.length <= toolRounds && options.tool_choice !== "none") {
+        if (calls.provider.length <= toolRounds && options.tools.some(tool => tool.name === ADMIN_RECORD_TOOL.name)) {
           const output = [
             { type: "reasoning", encrypted_content: "fixture-encrypted", summary: [], created_by: "response-only" },
             { type: "function_call", call_id: "call_" + calls.provider.length, name: ADMIN_RECORD_TOOL.name,
-              arguments: '{"category":"plans","query":"","client_slug":null,"offset":0}', created_by: "response-only" },
+              arguments: JSON.stringify({category:"plans",query:"",client_slug:null,offset:calls.provider.length - 1}), created_by: "response-only" },
           ];
           yield { type: "response.completed", response: { output, usage } };
         } else {
@@ -33,7 +39,12 @@ async function fixture({ authorized = true, revoke = false, providerId = "openai
     recordAdminUsage: async (...args) => calls.usage.push(args), databasePool: { query: async () => ({ rows: [] }) },
     startIntegrationRun: async () => "fixture-run", finishIntegrationRun: async (...args) => calls.integrations.push(args),
     openaiIssue,
-    runAdminReadTools, ADMIN_RECORD_TOOL,
+    consumeAdminResponse, readAdminAssistantRequest, adminFileInput, adminVisualTool, adminVisualInstructions,
+    parseAdminVisual, adminWidgetNotice, widgetById, activeWidget, adminOutputContext,
+    createAdminSavedOutputs, adminSavedOutputTool, ADMIN_SAVED_OUTPUT_READ, websitePreviewIssue, ADMIN_RECORD_TOOL,
+    createAdminClientRetrieval: async () => ({ context: null, target: "", read: async () => ({ available: false }) }),
+    ADMIN_CLIENT_READ: "read_portal_client", ADMIN_RETRIEVAL_INSTRUCTIONS: "",
+    adminClientReadTool: () => ({ type: "function", name: "read_portal_client" }),
     loadAdminOperationalContext: async () => { calls.contexts++; return { context: { categories: [{ category: "requests", records: [{ status: "pending" }] }] }, summary: { clients: 2, categories: 1, capturedAt: new Date().toISOString() } }; },
     readAuthorizedAdminRecords: async args => {
       calls.records.push(args);
@@ -95,7 +106,7 @@ test("legacy non-OpenAI requests receive no newly approved snapshot or record to
   const response = await h.route.POST(h.request({ operationalContext: false }));
   assert.equal(response.status, 200); await response.text();
   assert.equal(h.calls.contexts, 0);
-  assert.equal(h.calls.provider[0].tools, undefined);
+  assert.ok(!h.calls.provider[0].tools.some(tool => tool.name === ADMIN_RECORD_TOOL.name));
   assert.equal(h.calls.provider[0].input.length, 1);
 });
 
@@ -131,10 +142,11 @@ test("after two lookups, the actual route asks for a final answer and replays on
   assert.match(text, /one pending request/);
   assert.equal(h.calls.records.length, 2);
   assert.equal(h.calls.provider.length, 3);
-  assert.equal(h.calls.provider[2].tool_choice, "none");
+  assert.ok(!h.calls.provider[2].tools.some(tool => tool.name === ADMIN_RECORD_TOOL.name));
   assert.doesNotMatch(JSON.stringify(h.calls.provider[2].input), /created_by/);
   assert.match(JSON.stringify(h.calls.provider[2].input), /fixture-encrypted/);
-  assert.equal(h.calls.usage[0][1].total_tokens, 45);
+  assert.equal(h.calls.usage.reduce((total, [, usage]) => total + usage.total_tokens, 0), 45);
+  assert.equal(new Set(h.calls.usage.map(([, , metadata]) => metadata.requestId)).size, 3);
 });
 
 test("lookup failures include a safe reference and matching audit code without query details", async () => {

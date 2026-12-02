@@ -1,6 +1,7 @@
 """Read-only lexical task search. Identity and project binding are never model inputs."""
 import re
 import logging
+import time
 from datetime import date, datetime, timezone
 from typing import Literal
 
@@ -9,6 +10,7 @@ import psycopg
 from sensitive_text import redact_sensitive_text
 
 logger = logging.getLogger(__name__)
+MAX_INDEX_READS = 10
 
 # Repeat authorization in every query, including after the model's tool round-trip.
 AUTHORIZED = """
@@ -17,6 +19,7 @@ AUTHORIZED = """
     JOIN portal_memberships m ON m.client_id=p.id
     WHERE i.client_id=%s AND m.user_id=%s AND i.binding=%s
       AND p.portal_enabled=TRUE AND p.ai_enabled=TRUE
+      AND m.is_active=TRUE AND m.role IN ('member','client_admin','aoc_admin')
       AND BTRIM(p.hubstaff_project_url)=i.mapping_url
       AND i.failure_code IS NULL AND i.checked_at>NOW()-INTERVAL '15 minutes'
 """
@@ -59,9 +62,11 @@ def task_key(value):
 def use_index_call(context):
     if not index_enabled(context):
         return {"available": False, "reason": "Project search is not enabled for this request."}
+    if time.monotonic() >= getattr(context, "source_read_deadline", float("inf")):
+        return {"available": False, "reason": "The source-reading phase has finished. Complete the answer from the evidence already retrieved."}
     calls = getattr(context, "hubstaff_search_calls", 0)
-    if calls >= 4:
-        return {"available": False, "reason": "Project lookup limit reached for this reply. Summarize verified results or narrow the question."}
+    if calls >= MAX_INDEX_READS:
+        return {"available": False, "reason": "Complete the answer from the project evidence already retrieved and identify any remaining coverage gap."}
     context.hubstaff_search_calls = calls + 1
     return None
 

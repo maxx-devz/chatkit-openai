@@ -89,7 +89,7 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_follow_ups_preserve_existing_legacy_reply(self):
         await self.check_client_reply("vendor/model:free", follow_up=True, legacy=True)
 
-    async def test_independent_question_sends_no_tool_schemas(self):
+    async def test_general_question_keeps_visual_tools_without_live_sources(self):
         await self.check_client_reply("vendor/model:free", general=True)
 
     async def test_general_mode_work_question_still_sends_no_work_tools(self):
@@ -196,6 +196,7 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
         store.load_thread.side_effect = load_thread
         store.load_thread_items.side_effect = load_items
         context = Context(AsyncMock(), "1", "2", "Be helpful.", {"display_name": "Test client"})
+        context.db.transaction = MagicMock(return_value=AsyncMock())
         context.chat_mode = "general" if general else "work"
         context.shared_documents = shared_documents
         context.hubstaff = None if general else {"workflow": {"columns": []}}
@@ -263,14 +264,20 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
         if indexed:
             self.assertIn("search_project_tasks",str(body.get("tools")))
             self.assertIn("Verified SEO update",str(json.loads(requests[-1].content)["messages"]))
-        elif not shared_documents:
-            self.assertFalse(body.get("tools"))
+        names = {tool["function"]["name"] for tool in body.get("tools", []) if tool.get("type") == "function"}
+        if general:
+            self.assertEqual(names, {"create_visual_output", "read_visual_output", "list_visual_outputs"})
+        else:
+            self.assertIn("read_portal_source", names)
+            self.assertIn("search_client_library", names)
+            self.assertIn("create_visual_output", names)
+
         if shared_documents:
             messages = body["messages"]
             self.assertIn("campaign.webp", str(messages))
             self.assertNotIn("image_url", str(messages))
             self.assertEqual(messages[-1]["content"], [{"type": "text", "text": prompt}])
-        elif not general:
+        if not general and not shared_documents:
             self.assertIn("Current verified, read-only Hubstaff snapshot", str(body["messages"]))
         if follow_up:
             history = json.loads(requests[-1].content)["messages"]

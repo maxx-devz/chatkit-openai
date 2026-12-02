@@ -61,9 +61,9 @@ No real client data, configured remote database, provider credentials, deploymen
 - `components/admin/admin-assistant.js` and `.module.css`: existing chat/history adapted to the persistent window.
 - `app/api/admin/assistant/context/route.js`: authorized identity and client selectors only.
 - `app/api/admin/assistant/route.js`: approved destination, fresh context, streaming, auditing and authorized tool continuation.
-- `lib/admin-assistant-context.js`: fresh server-authorized context, documentation and reauthorized record lookup.
+- `lib/admin-operational-context.js`: fresh server-authorized context, documentation and reauthorized record lookup.
 - `lib/admin-assistant-records.js`: explicit projections, bound SQL, scope filters and redaction.
-- `lib/admin-assistant-runner.js`: bounded read-tool loop and usage aggregation.
+- `app/api/admin/assistant/route.js`: bounded read-tool loop and usage recording for each model call.
 - `config/assistant.js`: admin behavior instructions, separate from client instructions.
 - `next.config.mjs`: fixed documentation tracing includes for the assistant route.
 

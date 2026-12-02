@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-27-standard-v4",
-  "verifiedAt": "2026-11-27",
-  "reviewAfter": "2026-12-27",
+  "version": "2026-12-02-combined-v5",
+  "verifiedAt": "2026-10-28",
+  "reviewAfter": "2026-11-27",
   "source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
   "currency": "USD",
   "decisions": {
@@ -13,7 +13,10 @@
       "longContextThreshold": 272000,
       "longInputMultiplier": "2",
       "longOutputMultiplier": "1",
-      "assumptions": "Decisions standard input/cache pricing; outputs not charged. No regional uplift, taxes or discounts."
+      "assumptions": "Decisions standard input/cache pricing; outputs not charged. No regional uplift, taxes or discounts.",
+      "verifiedAt": "2026-12-01",
+      "reviewAfter": "2026-12-31",
+      "source": "https://developers.openai.com/api/docs/guides/decisions"
     }
   },
   "hostedTools": {
@@ -35,7 +38,10 @@
       "longContextThreshold": 272000,
       "longInputMultiplier": "2",
       "longOutputMultiplier": "1.5",
-      "assumptions": "Standard text inference, provider-default cache retention, no regional uplift, taxes, discounts or paid tools."
+      "assumptions": "Standard text inference, provider-default cache retention, no regional uplift, taxes, discounts or paid tools.",
+      "verifiedAt": "2026-12-01",
+      "reviewAfter": "2026-12-31",
+      "source": "https://developers.openai.com/api/docs/models/gpt-6-luna"
     },
     "gpt-5.6-sol": {
       "inputPerMillion": "4.00",

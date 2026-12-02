@@ -1,8 +1,8 @@
 .panel {
   display: grid;
-  height: var(--assistant-panel-height, 680px);
+  height: auto;
   min-height: var(--assistant-panel-min-height, 540px);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   overflow: hidden;
   border: 1px solid #dbe4ef;
   border-radius: 16px;
@@ -72,7 +72,7 @@
 
 @media (max-width: 760px) {
   .panel {
-    height: min(var(--assistant-panel-height, 680px), 76dvh);
+    height: auto;
     min-height: min(var(--assistant-panel-min-height, 540px), 620px);
     border-radius: 13px;
   }
@@ -90,3 +90,8 @@
 }
 
 .panel { border-color:var(--portal-card-border,#d7e5f2); box-shadow:var(--portal-card-shadow,0 8px 24px #17355b0d); }.header { background:var(--portal-card-background,#fff); }
+
+/* Clip rounded edges without introducing non-user-scrollable overflow containers. */
+@supports (overflow: clip) {
+  .panel,.body { overflow:clip; }
+}

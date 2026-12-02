@@ -1,0 +1,24 @@
+{
+  "version": "1.0",
+  "name": "Dashboard block",
+  "template": "{\"type\":\"Card\",\"children\":[{\"type\":\"Text\",\"value\":\"Dashboard updated\",\"weight\":\"semibold\"},{\"type\":\"Text\",\"value\":\"Your block is ready above the chat. Open it to explore the details.\"},{\"type\":\"Button\",\"label\":{{ title | tojson }},\"color\":\"success\",\"variant\":\"soft\",\"size\":\"sm\",\"pill\":true,\"onClickAction\":{\"type\":\"show_visual_output\",\"handler\":\"client\",\"payload\":{\"output\":{{ output | tojson }}}}}]}",
+  "jsonSchema": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "output": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "title",
+      "kind",
+      "output"
+    ]
+  }
+}

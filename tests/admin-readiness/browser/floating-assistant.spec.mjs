@@ -42,7 +42,7 @@ test("sidebar entry is removed; draft and pending response survive minimize, max
   const h = await fixture(page);
   await expect(page.getByRole("link", { name: "AI Assistant", exact: true })).toHaveCount(0);
   await launcher(page).click();
-  const input = dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" });
+  const input = dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" });
   await input.fill("Draft that must survive");
   const providers = h.calls.providers;
   await dialog(page).getByRole("button", { name: "Maximize assistant window" }).click();
@@ -58,7 +58,7 @@ test("sidebar entry is removed; draft and pending response survive minimize, max
   await page.getByRole("link", { name: "Audit Log", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/audit/);
   await launcher(page).click();
-  await expect(dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" })).toBeDisabled();
+  await expect(dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" })).toBeDisabled();
   h.release();
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   expect(h.calls.posts).toHaveLength(1);
@@ -94,7 +94,7 @@ test("logo drag and keyboard movement stay in bounds on desktop and touch", asyn
 test("conversation history supports rename/delete and is partitioned between administrators", async ({ page }, info) => {
   const h = await fixture(page); h.release();
   await launcher(page).click();
-  await dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" }).fill("Review my credit requests");
+  await dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" }).fill("Review my credit requests");
   await dialog(page).getByRole("button", { name: "Ask assistant", exact: true }).click();
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   if (info.project.name === "touch") await dialog(page).getByRole("button", { name: "Conversation history", exact: true }).click();
@@ -106,7 +106,7 @@ test("conversation history supports rename/delete and is partitioned between adm
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   h.changeAdmin({ id: "owner-B", name: "Another Owner" }); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toHaveCount(0);
-  await expect(dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" })).toHaveValue("");
+  await expect(dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" })).toHaveValue("");
   h.changeAdmin({ id: "owner-A", name: "Synthetic Owner" }); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   if (info.project.name === "touch") await dialog(page).getByRole("button", { name: "Conversation history", exact: true }).click();
@@ -128,7 +128,7 @@ test("unauthorized bootstrap hides the assistant and later revocation closes an 
 test("an OpenRouter switch blocks sending the operational history and preserves the draft", async ({ page }) => {
   const h = await fixture(page);
   await launcher(page).click();
-  const input = dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" });
+  const input = dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" });
   await input.fill("Keep this operational draft private");
   h.changeProvider("openrouter");
   await page.evaluate(() => window.dispatchEvent(new Event("aoc:provider-settings-changed")));
@@ -146,7 +146,7 @@ test("an OpenRouter switch blocks sending the operational history and preserves 
 test("lookup failure clears progress, shows a reference and can be retried", async ({ page }) => {
   const h = await fixture(page, { failFirst: true });
   await launcher(page).click();
-  const input = dialog(page).getByRole("textbox", { name: "Message AOC-AI Assistant" });
+  const input = dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" });
   await input.fill("Give me a client operations summary");
   await input.press("Enter");
   h.release();

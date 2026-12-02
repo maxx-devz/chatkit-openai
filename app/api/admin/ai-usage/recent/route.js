@@ -1,3 +1,4 @@
+import { withAdminAudit } from "@/lib/admin-audited-handler";
 import { adminErrorResponse, resolveAdminContext } from "@/lib/admin-data";
 import { databasePool } from "@/lib/database";
 import { readRecentAiRequests } from "@/lib/usage-repository";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const headers = { "Cache-Control": "private, no-store", "Vary": "Cookie" };
 
-export async function GET(request) {
+async function readRecent(request) {
   try {
     await resolveAdminContext(request.headers);
     return Response.json({ rows: await readRecentAiRequests(databasePool) }, { headers });
@@ -20,3 +21,5 @@ export async function GET(request) {
     return Response.json({ error: "Recent request activity could not be loaded." }, { status: 503, headers });
   }
 }
+
+export const GET=withAdminAudit("admin.ai_usage.recent", readRecent);

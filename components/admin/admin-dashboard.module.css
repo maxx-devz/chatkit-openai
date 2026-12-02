@@ -1071,3 +1071,5 @@
 @media(max-width:1150px){.workspaceCards{grid-template-columns:repeat(2,minmax(0,1fr))}.workspaceIntro{align-items:flex-start}.overviewSecure{white-space:normal}}
 @media(max-width:650px){.workspaceCards{grid-template-columns:1fr}.workspaceIntro{flex-direction:column}.workspaceCard{min-height:190px}.overviewWorkspaces{padding:16px}}
 @media(prefers-reduced-motion:reduce){.workspaceCard{transition:none}.workspaceCard:hover{transform:none}}
+
+.topbarActions{flex-wrap:wrap;justify-content:flex-end}.topbar>div:first-child{min-width:0}@media(max-width:720px){.topbar{gap:12px;flex-wrap:wrap}.topbarActions{gap:7px}}

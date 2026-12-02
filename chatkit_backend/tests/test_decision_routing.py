@@ -267,7 +267,7 @@ class DecisionUsageTests(unittest.TestCase):
 
 
 class DecisionChatKitIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_decision_then_real_answer_stream_keeps_ui_and_accounting_contract(self):
+    async def test_work_answer_preserves_stream_and_accounting_without_classifier_call(self):
         from assistant import PortalChatKitServer
         from chatkit.types import Page
         from store import PostgresStore
@@ -301,8 +301,8 @@ class DecisionChatKitIntegrationTests(unittest.IsolatedAsyncioTestCase):
         store.save_item.side_effect = save
         store.load_thread_items.side_effect = load
         ctx = context(db=AsyncMock())
-        # This follow-up's deterministic fallback is 'work'; a valid decision
-        # must actually change it to 'hubstaff', not merely survive an exception.
+        # Even when the legacy routing switch is enabled, the active assistant
+        # offers authorized Work tools directly without an extra paid classifier.
         with patch.dict(os.environ, {"OPENAI_DECISIONS_ROUTING": "true"}), \
                 patch("decision_routing.active_client", side_effect=client_factory), \
                 patch("ai_provider.active_client", side_effect=client_factory), \
@@ -320,18 +320,17 @@ class DecisionChatKitIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([event for event in events if event["type"] == "error"], wire)
         self.assertIn("Here is the verified project answer.", wire)
         self.assertNotIn('"capability"', wire)
-        self.assertEqual(ctx.response_route, "hubstaff")
-        self.assertEqual([req.url.path for req in requests], ["/v1/decisions", "/v1/responses"])
-        answer = json.loads(requests[1].content)
+        self.assertEqual(ctx.response_route, "work")
+        self.assertEqual([req.url.path for req in requests], ["/v1/responses"])
+        answer = json.loads(requests[0].content)
         self.assertIn("Current verified, read-only Hubstaff snapshot", str(answer["input"]))
         self.assertIn("Company Knowledge, source metadata", answer["instructions"])
-        self.assertEqual(audit.await_args.kwargs["usage"].total_tokens, 140)
+        self.assertEqual(audit.await_args.kwargs["usage"].total_tokens, 20)
         self.assertEqual(audit.await_args.kwargs["status"], "succeeded")
-        self.assertEqual(monthly.await_args.args[3].total_tokens, 140)
-        # Only raw final-generation usage enters the chat cost calculation;
-        # the classifier is already an independent context.cost_events entry.
+        self.assertEqual(monthly.await_args.args[3].total_tokens, 20)
+        # The single real reply is fully recorded, with no classifier event.
         self.assertEqual(costs.await_args.args[1].context_wrapper.usage.total_tokens, 20)
-        self.assertEqual(len(ctx.cost_events), 1)
+        self.assertEqual(len(ctx.cost_events), 0)
 
 
 if __name__ == "__main__":

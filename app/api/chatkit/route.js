@@ -8,19 +8,14 @@ import {
   portalErrorResponse,
 } from "@/lib/portal-data";
 import { uploadErrorMessage } from "@/lib/chatkit-uploads";
-import { lookupWebsiteSelector, requestedWebsiteSelector, websiteQuestion } from "@/lib/chatkit-website";
+import { lookupWebsiteSelector, requestedWebsiteSelector } from "@/lib/chatkit-website";
 import { withDebuggerTrace, debuggerSpan } from "@/lib/debugger/server";
 import { isReplyRequest, streamWithWorkflow } from "@/lib/chatkit-workflow";
 import { loadSharedDocumentEvidence, serializeChatWithSharedDocuments, sharedDocumentFollowUp, sharedDocumentQuery } from "@/lib/chatkit-shared-documents";
 import {
   chatKitThreadId,
   chatKitInputText,
-  hubstaffContextQuery,
-  hubstaffConversationContextRequested,
-  hubstaffMetricsRequested, hubstaffActivityAnalyticsRequested,
-  hubstaffCredentialAuditRequested, hubstaffTaskReferences,
 } from "@/lib/chatkit-hubstaff";
-import { loadHubstaffAssistantSnapshot } from "@/lib/hubstaff";
 import { indexedHubstaffSnapshot } from "@/lib/hubstaff-search-store";
 import { loadPreparedSourceContext } from "@/lib/prepared-source-context";
 import { appendPreparedInstructions } from "@/lib/prepared-source-policy";
@@ -66,15 +61,14 @@ async function handlePOST(request) {
     const inputText = chatKitInputText(payload);
     const retry = payload.type === "threads.retry_after_item";
     const directSelector = mode === "work" && reply ? requestedWebsiteSelector(inputText) : null;
-    const needsConversationContext = reply && threadId && !directSelector && (retry
-      || (mode === "work" && !websiteQuestion(inputText) && hubstaffConversationContextRequested(payload)));
+    const needsConversationContext = reply && threadId && !directSelector && (retry || !inputText);
     const resolveDocumentFollowUp = mode === "work" && reply && threadId && !directSelector && !sharedDocumentQuery(inputText)
       && sharedDocumentFollowUp(inputText);
     if (needsConversationContext || resolveDocumentFollowUp) send("context");
     const conversationContext = needsConversationContext || resolveDocumentFollowUp
       ? await loadPortalConversationContext(context.clientId, context.userId, threadId, retry ? payload.params?.item_id ?? "" : null)
         .catch((error) => {
-          console.warn("Conversation context could not be loaded for Hubstaff routing", {
+          console.warn("Conversation context could not be loaded for assistant references", {
             code: error?.code || error?.publicDetails?.code || "database_error",
           });
           return "";
@@ -101,25 +95,13 @@ async function handlePOST(request) {
     const prepared = reply && !selector
       ? await loadPreparedSourceContext({ clientId: context.clientId }, chatKitInputText(payload) || conversationContext, mode)
       : { instructions: "", references: [] };
-    const hubstaffQuery = mode === "work" && !selector
-      ? hubstaffContextQuery(payload, websiteQuestion(currentQuestion) ? "" : conversationContext)
-      : null;
+    // Supply connection/index availability only. The model chooses typed source
+    // reads from the request and thread, without keyword-driven live prefetch.
     // Fresh indexes use SQL only; expired access gets a bounded metadata check.
-    const indexed = mode === "work" && reply && !selector && (!websiteQuestion(currentQuestion) || hubstaffQuery !== null)
+    const indexed = mode === "work" && reply && !selector
       ? await debuggerSpan("Project search index", () => indexedHubstaffSnapshot(context.clientId, context.hubstaffProjectUrl,
         {verifyAccess:true,signal:request.signal})) : null;
-    const needsLive = hubstaffQuery !== null && (!indexed?.snapshot?.available || hubstaffMetricsRequested(hubstaffQuery)
-      || hubstaffActivityAnalyticsRequested(hubstaffQuery) || hubstaffCredentialAuditRequested(hubstaffQuery)
-      || hubstaffTaskReferences(hubstaffQuery).length > 0);
-    if (needsLive) send("hubstaff");
-    const live = needsLive
-        ? await debuggerSpan("Relevant Hubstaff context", () => loadHubstaffAssistantSnapshot(context.hubstaffProjectUrl, {
-          monthlyHoursLimit: context.hubstaffMonthlyHoursLimit,
-          trackingProjectId: context.hubstaffTrackingProjectId,
-          query: hubstaffQuery,
-        }))
-      : null;
-    const hubstaff = live ? { ...live, ...(indexed ? {index: indexed.snapshot.index} : {}) } : indexed?.snapshot || null;
+    const hubstaff = indexed?.snapshot || null;
     let url;
     let signedHeaders;
     const body = serializeChatWithSharedDocuments({

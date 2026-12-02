@@ -1,8 +1,10 @@
 import Image from "next/image";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import LoginForm from "@/components/auth/login-form";
 import aocLogo from "@/aoc-logo.png";
-import { isPortalAuthConfigured } from "@/lib/auth";
+import { auth, isPortalAuthConfigured } from "@/lib/auth";
 import styles from "@/components/auth/login.module.css";
 
 export const metadata = {
@@ -11,7 +13,13 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  const configured = isPortalAuthConfigured();
+  if (configured) {
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (session?.user?.id) redirect("/");
+  }
+
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="login-title">
@@ -30,7 +38,7 @@ export default function LoginPage() {
             administrator, or internal portal.
           </p>
         </div>
-        <LoginForm configured={isPortalAuthConfigured()} />
+        <LoginForm configured={configured} />
         <p className={styles.footer}>Always Open Commerce Portal</p>
       </section>
     </main>
