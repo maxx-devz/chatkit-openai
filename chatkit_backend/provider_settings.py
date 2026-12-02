@@ -68,8 +68,10 @@ async def load_provider_settings(db):
     binding = active.get("reporting_binding") or {}
     if not router and binding.get("chatKeyHash") == hashlib.sha256(active_key.encode()).hexdigest():
         import re
-        if re.fullmatch(r"proj_[A-Za-z0-9_-]{1,160}", binding.get("projectId", "")) and re.fullmatch(r"org-[A-Za-z0-9_-]{1,160}", binding.get("organizationId", "")):
-            headers = {"OpenAI-Organization": binding["organizationId"], "OpenAI-Project": binding["projectId"]}
+        if re.fullmatch(r"org-[A-Za-z0-9_-]{1,160}", binding.get("organizationId") or ""):
+            headers["OpenAI-Organization"] = binding["organizationId"]
+            if re.fullmatch(r"proj_[A-Za-z0-9_-]{1,160}", binding.get("projectId") or ""):
+                headers["OpenAI-Project"] = binding["projectId"]
     identity = {}
     if not router and binding.get("chatKeyHash") == hashlib.sha256(active_key.encode()).hexdigest():
         import re

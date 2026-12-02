@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import os
+import re
 from uuid import uuid4
 from typing import Literal
 
@@ -13,7 +14,7 @@ from chatkit.store import NotFoundError
 from chatkit.types import ChatKitReq, ErrorEvent, UserMessageItem
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from assistant import PortalChatKitServer
 from security import verify_signature
@@ -49,6 +50,82 @@ class SourceReference(BaseModel):
     usage: Literal["reference", "company_guidance"] = "reference"
 
 
+class SharedInspection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["image", "file", "text"]
+    data: str = Field(min_length=1, max_length=1_000_000)
+    partial: bool
+    mime_type: str | None = Field(default=None, max_length=150)
+    extension: str | None = Field(default=None, max_length=5)
+
+    @model_validator(mode="after")
+    def validate_content(self):
+        file_types = {
+            "pdf": "application/pdf",
+            "doc": "application/msword",
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xls": "application/vnd.ms-excel",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "ppt": "application/vnd.ms-powerpoint",
+            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "rtf": "application/rtf",
+            "odt": "application/vnd.oasis.opendocument.text",
+        }
+        if self.kind == "file":
+            if self.extension not in file_types or self.mime_type != file_types[self.extension]:
+                raise ValueError("Unsupported inspected document")
+        elif self.mime_type is not None or self.extension is not None:
+            raise ValueError("Unexpected inspected document format")
+        if self.kind == "text":
+            if len(self.data) > 16_000:
+                raise ValueError("Inspected text is too long")
+        elif len(self.data) % 4 or not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", self.data):
+            raise ValueError("Invalid inspected file data")
+        return self
+
+
+class SharedDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(max_length=180)
+    filename: str | None = Field(max_length=200)
+    description: str = Field(max_length=240)
+    mime_type: str | None = Field(max_length=200)
+    published_at: str = Field(max_length=30)
+    inspection: SharedInspection | None = None
+
+
+class SharedDocuments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    available: bool
+    has_more: bool
+    inspection_requested: bool = False
+    items: list[SharedDocument] = Field(max_length=25)
+
+    @model_validator(mode="after")
+    def validate_inspections(self):
+        count = sum(item.inspection is not None for item in self.items)
+        if count > 3 or (count and (not self.inspection_requested or not self.available)):
+            raise ValueError("Invalid shared document inspection")
+        return self
+
+
+class WebsiteSelectorEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["invalid_selector", "not_configured", "outside_website", "blocked", "unavailable", "no_match", "matched"]
+    page: str | None = Field(max_length=1000)
+    selector: str = Field(max_length=80)
+    match_count: int = Field(ge=0, le=750_000)
+    texts: list[str] = Field(max_length=5)
+
+    @model_validator(mode="after")
+    def validate_evidence(self):
+        if (any(len(text) > 500 for text in self.texts) or len(self.texts) > self.match_count
+                or (self.status == "matched") != bool(self.match_count)
+                or (self.status in ("matched", "no_match") and not self.page)):
+            raise ValueError("Invalid public website selector evidence")
+        return self
+
+
 class Envelope(BaseModel):
     model_config = ConfigDict(extra="forbid")
     client_id: str = Field(pattern=r"^[1-9][0-9]{0,18}$")
@@ -59,6 +136,8 @@ class Envelope(BaseModel):
     hubstaff_index_binding: str = Field(default="", pattern=r"^(?:[0-9a-f]{64})?$")
     chat_mode: str = Field(default="work", pattern=r"^(work|general)$")
     source_references: list[SourceReference] = Field(default_factory=list, max_length=4)
+    shared_documents: SharedDocuments | None = None
+    website_selector: WebsiteSelectorEvidence | None = None
     payload: dict
 
 
@@ -96,7 +175,8 @@ async def load_client(db, envelope):
     cursor = await db.execute("""
         SELECT client.* FROM portal_clients AS client
         JOIN portal_memberships AS member ON member.client_id=client.id
-        WHERE client.id=%s AND member.user_id=%s
+        WHERE client.id=%s AND member.user_id=%s AND member.is_active=TRUE
+          AND member.role IN ('member','client_admin','aoc_admin')
           AND client.portal_enabled=TRUE AND client.ai_enabled=TRUE
     """, (envelope.client_id, envelope.user_id))
     client = await cursor.fetchone()
@@ -153,17 +233,24 @@ async def chatkit(request: Request):
     secret = os.getenv("CHATKIT_BACKEND_SECRET", "")
     if len(secret) < 32:
         return JSONResponse({"error": "Backend is not configured"}, status_code=503, headers=NO_STORE)
+    timestamp = request.headers.get("x-chatkit-timestamp", "")
+    signature = request.headers.get("x-chatkit-signature", "")
+    body_limit = 1_500_000 if timestamp and len(signature) == 64 else 250_000
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
-        if len(body) > 250_000:
+        if len(body) > body_limit:
             return JSONResponse({"error": "Request too large"}, status_code=413, headers=NO_STORE)
-    if not verify_signature(bytes(body), request.headers.get("x-chatkit-timestamp", ""),
-                            request.headers.get("x-chatkit-signature", ""), secret):
+    if not verify_signature(bytes(body), timestamp, signature, secret):
         return JSONResponse({"error": "Unauthorized"}, status_code=401, headers=NO_STORE)
     try:
         envelope = Envelope.model_validate_json(body)
         parsed = validate_payload(envelope.payload)
+        if len(body) > 250_000 and not (
+            parsed.type in GENERATE and envelope.chat_mode == "work" and envelope.shared_documents
+            and any(item.inspection for item in envelope.shared_documents.items)
+        ):
+            return JSONResponse({"error": "Request too large"}, status_code=413, headers=NO_STORE)
     except (ValidationError, ValueError):
         return JSONResponse({"error": "Invalid chat request"}, status_code=400, headers=NO_STORE)
     if not os.getenv("DATABASE_URL"):
@@ -181,6 +268,11 @@ async def chatkit(request: Request):
             await reserve_plan_reply(context)
         context.debug_trace = verified_debug_context(request.headers)
         context.chat_mode = envelope.chat_mode
+        if parsed.type in GENERATE and context.chat_mode == "work":
+            if envelope.website_selector is not None:
+                context.website_selector = envelope.website_selector.model_dump()
+            elif envelope.shared_documents is not None:
+                context.shared_documents = envelope.shared_documents.model_dump(exclude_unset=True)
         context.source_references = [reference.model_dump() for reference in envelope.source_references]
         # History and conversation-management requests do not use assistant
         # settings. Fetch them only when a reply will be generated.

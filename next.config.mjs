@@ -2,7 +2,7 @@
 const nextConfig = {
   poweredByHeader: false,
   // Include the public PostgreSQL CA in serverless function bundles.
-  outputFileTracingIncludes: { '/*': ['./config/database/*.crt'] },
+  outputFileTracingIncludes: { '/*': ['./config/database/*.crt'], '/api/admin/assistant': ['./docs/ADMIN_AI_ASSISTANT.md', './docs/AI_USAGE_MODEL_CONTROLS.md', './docs/CLIENT_DOCUMENTS_SETUP.md', './docs/OPENAI_USAGE_REPORTING.md', './docs/ADMIN_AUDIT.md', './docs/CHATKIT_SETUP.md', './docs/AI_CREDITS.md'] },
   // Keep same-origin debugger rewrites on the original host. Normalization
   // otherwise changes 127.0.0.1 to localhost, which can become an IPv6 proxy.
   skipProxyUrlNormalize: true,

@@ -21,7 +21,6 @@ const NAV_ITEMS = [
   ['activity', 'AI Usage', '/admin?view=usage', 'usage'],
   ['activity', 'Plans & Credits', '/admin/credits', 'credits'],
   ['shield', 'Audit Log', '/admin/audit', 'audit'],
-  ['spark', 'AI Assistant', '/admin?view=assistant', 'assistant'],
   ['spark', 'Assistant Settings', '/admin/settings', 'builder'],
   ['shield', 'Source Connections', '/admin/sources', 'sources'],
   ['shield', 'Document Library', '/admin/client-documents', 'documents'],

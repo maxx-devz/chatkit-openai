@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-26-standard-v3",
-  "verifiedAt": "2026-10-28",
-  "reviewAfter": "2026-11-27",
+  "version": "2026-11-27-standard-v4",
+  "verifiedAt": "2026-11-27",
+  "reviewAfter": "2026-12-27",
   "source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
   "currency": "USD",
   "decisions": {
@@ -14,6 +14,16 @@
       "longInputMultiplier": "2",
       "longOutputMultiplier": "1",
       "assumptions": "Decisions standard input/cache pricing; outputs not charged. No regional uplift, taxes or discounts."
+    }
+  },
+  "hostedTools": {
+    "openai_web_search": {
+      "searchUsdPerCall": "0.01",
+      "source": "https://developers.openai.com/api/docs/pricing#tools",
+      "actionSource": "https://developers.openai.com/api/docs/guides/tools-web-search#output-and-citations",
+      "verifiedAt": "2026-11-27",
+      "effectiveFrom": "2026-11-27",
+      "reviewAfter": "2026-12-27"
     }
   },
   "models": {

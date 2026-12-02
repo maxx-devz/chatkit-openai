@@ -142,7 +142,7 @@ class ProviderSettingsTests(unittest.IsolatedAsyncioTestCase):
     def test_reasoning_is_model_bound_and_uses_provider_specific_parameters(self):
         for provider in ("openai", "openrouter"):
             model = "gpt-6-luna" if provider == "openai" else "vendor/reasoning:free"
-            for effort in ("low", "medium", "high", "auto", "invalid"):
+            for effort in ("low", "medium", "high", "xhigh", "auto", "invalid"):
                 config = ProviderConfig(provider, provider, "synthetic-key", None, model, {},
                                         generation_options={"model": model, "reasoningEffort": effort})
                 context = SimpleNamespace(ai_provider=config)
@@ -178,6 +178,15 @@ class ReportingProjectBindingTests(unittest.IsolatedAsyncioTestCase):
         for fingerprint, expected in [(hashlib.sha256(key.encode()).hexdigest(), {"OpenAI-Organization": "org-A", "OpenAI-Project": "proj_A"}), ("0" * 64, {})]:
             db = AsyncMock()
             db.execute.return_value.fetchall.return_value = [{"provider": "openai", "encrypted_key": seal_fixture("openai", key), "model": "synthetic", "active": True, "reporting_binding": {"chatKeyHash": fingerprint, "organizationId": "org-A", "projectId": "proj_A"}}]
+            with patch.dict(os.environ, {"PROVIDER_SETTINGS_SECRET": SECRET}):
+                config = await load_provider_settings(db)
+            self.assertEqual(config.default_headers, expected)
+
+    async def test_organization_only_routing_does_not_invent_a_project(self):
+        key = "synthetic-chat-key"
+        for organization, expected in [("org-A", {"OpenAI-Organization": "org-A"}), (None, {}), ("invalid", {})]:
+            db = AsyncMock()
+            db.execute.return_value.fetchall.return_value = [{"provider": "openai", "encrypted_key": seal_fixture("openai", key), "model": "synthetic", "active": True, "reporting_binding": {"scope": "organization", "chatKeyHash": hashlib.sha256(key.encode()).hexdigest(), "organizationId": organization}}]
             with patch.dict(os.environ, {"PROVIDER_SETTINGS_SECRET": SECRET}):
                 config = await load_provider_settings(db)
             self.assertEqual(config.default_headers, expected)

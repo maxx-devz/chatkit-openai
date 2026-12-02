@@ -95,6 +95,37 @@ def observation(provider, model, raw_usage, *, kind="chat", today=None, api=None
     return result
 
 
+def hosted_tool_observation(provider, model, output, pricing_date):
+    row = observation(provider, model, None, kind="hosted_tool")
+    tool_type = output.type
+    row["pricing"] = {"toolType": tool_type}
+    if provider != "openai" or tool_type != "web_search_call":
+        return row
+
+    action = getattr(output, "action", None)
+    action_type = action.get("type") if isinstance(action, dict) else getattr(action, "type", None)
+    if action_type not in ("search", "open_page", "find_in_page"):
+        return row
+    row["pricing"]["action"] = action_type
+    if getattr(output, "status", None) != "completed" or not getattr(output, "id", None):
+        return row
+
+    rate = CATALOG.get("hostedTools", {}).get("openai_web_search")
+    if not rate or pricing_date < date.fromisoformat(rate["effectiveFrom"]):
+        return row
+    if pricing_date > date.fromisoformat(rate["reviewAfter"]):
+        row["reason"] = "pricing_review_required"
+        return row
+
+    # The tool guide applies the flat fee to search actions. Open and find
+    # actions add no flat search fee here. Model token costs stay on the chat row.
+    amount = money(rate["searchUsdPerCall"] if action_type == "search" else 0)
+    if amount is not None:
+        row.update(basis="estimated", amount=amount, reason="published_standard_web_search_rates")
+        row["pricing"].update(rate, version=CATALOG["version"], currency="USD")
+    return row
+
+
 async def record_run_costs(context, result, *, request_id, started_at, status):
     # Staff previews/admin requests are not automatically billed to a client.
     if getattr(context, "preview", False) or not getattr(context, "client_id", None):
@@ -103,12 +134,13 @@ async def record_run_costs(context, result, *, request_id, started_at, status):
     if provider not in ("openai", "openrouter"):
         return
     rows = []
+    pricing_date = started_at.astimezone(timezone.utc).date()
     responses = getattr(result, "raw_responses", []) or []
     for response in responses:
         rows.append(observation(provider, context.ai_model, getattr(response, "raw_usage", None)))
         for output in getattr(response, "output", []) or []:
             if getattr(output, "type", "") in ("web_search_call", "file_search_call", "code_interpreter_call", "image_generation_call"):
-                rows.append(observation(provider, context.ai_model, None, kind="hosted_tool"))
+                rows.append(hosted_tool_observation(provider, context.ai_model, output, pricing_date))
     expected = getattr(getattr(getattr(result, "context_wrapper", None), "usage", None), "requests", 0)
     if not responses or expected > len(responses) or status != "succeeded":
         # Partial/cancelled calls can still incur charges. Never convert missing

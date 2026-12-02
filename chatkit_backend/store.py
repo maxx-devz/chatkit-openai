@@ -40,6 +40,9 @@ class Context:
     hubstaff_inlined: bool = False
     hubstaff_index_binding: str = ""
     source_references: list = field(default_factory=list, repr=False)
+    shared_documents: dict | None = field(default=None, repr=False)
+    website_selector: dict | None = field(default=None, repr=False)
+    shared_document_contents_inlined: bool = False
 
     @property
     def scope(self):

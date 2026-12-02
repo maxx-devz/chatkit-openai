@@ -17,7 +17,6 @@ import styles from "./admin-dashboard.module.css";
 
 const loading=()=> <WorkspaceLoading label="Opening this module" compact/>;
 const AdminClientWebsites=dynamic(()=>import("./admin-client-websites"),{loading});
-const AdminAssistant=dynamic(()=>import("./admin-assistant"),{loading});
 const PortalUsage=dynamic(()=>import("./portal-usage"),{loading});
 const ProviderSettings=dynamic(()=>import("./provider-settings"),{loading});
 const ClientHubstaffIndex=dynamic(()=>import("./client-hubstaff-index"),{loading});
@@ -321,7 +320,10 @@ export default function AdminDashboard({ initialData,view="overview" }) {
       </section>
     </>}
     {activeView==='usage' && <PortalUsage/>}
-    {activeView==='assistant' && <AdminAssistant clients={clients}/>}
+    {activeView==='assistant' && <section className={styles.settingsCard}>
+      <h2>AOC-AI Assistant</h2><p>Your private assistant is now available from the floating AOC logo on every admin page.</p>
+      <button type="button" onClick={()=>window.dispatchEvent(new Event("aoc:open-admin-assistant"))}>Open assistant</button>
+    </section>}
     {activeView==='security' && <>
       <section className={styles.settingsCard}><h2>Client access safeguards</h2><p>Portal and AI access toggles are managed per client. Active client plans enforce their own AI credit limits; historical reporting allowances do not grant access.</p>
         <Link href="/admin?view=clients&tab=access" prefetch={false}>Open client access controls</Link></section>

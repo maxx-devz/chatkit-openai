@@ -6,7 +6,12 @@ import {useAssistantAccess} from "./use-assistant-access";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_COUNT, UPLOAD_ACCEPT } from "@/lib/chatkit-uploads";
 import { isReplyFetch, observeWorkflowStream } from "@/lib/chatkit-workflow";
-import { useClientAiWorkflowActions } from "@/components/portal/client-ai-workflow-store";
+import { PORTAL_CONFIG } from "@/config/portal";
+import {
+  ClientAiWorkflowProvider,
+  createClientAiWorkflowStore,
+  useClientAiWorkflowActions,
+} from "@/components/portal/client-ai-workflow-store";
 import ClientAiWorkflowCard from "@/components/portal/client-ai-workflow-card";
 import styles from "./chatkit-assistant.module.css";
 
@@ -336,14 +341,20 @@ function ChatSurface({
       />
       {error && <div className={styles.error} role="alert">{error}</div>}
       {!ready && <div className={styles.loading} role="status">Opening your assistant…</div>}
+      {PORTAL_CONFIG.assistantPanel.waitingType === "flying_plane" && (
+        <ClientAiWorkflowProvider value={workflow}>
+          <div className={styles.workflowViewport}><ClientAiWorkflowCard /></div>
+        </ClientAiWorkflowProvider>
+      )}
       <ChatKit control={control} className={styles.chat} />
-      <div className={styles.workflowViewport}><ClientAiWorkflowCard /></div>
     </div>
   );
 }
 
 export default function ChatKitAssistant({ clientId, clientName, domainKey, nonce, appearance }) {
-  const workflow = useClientAiWorkflowActions();
+  const dashboardWorkflow = useClientAiWorkflowActions();
+  const [localWorkflow] = useState(createClientAiWorkflowStore);
+  const workflow = dashboardWorkflow || localWorkflow;
   const [tab, setTab] = useState("chat");
   const [mode, setMode] = useState("work");
   const [responseBusy, setResponseBusy] = useState(false);
@@ -454,7 +465,14 @@ export default function ChatKitAssistant({ clientId, clientName, domainKey, nonc
         </div>
         <span className={styles.modeHint}>{mode === "work" ? "Can use your project and Hubstaff context" : "Quick answers without live work data or file tools"}</span>
       </div>
-      {access?.plan?.configured && !access.plan.canGenerate && <p role="status">{access.plan.message} <a href="/credits">Review plan or request credits</a></p>}
+      {access?.plan?.configured && !access.plan.canGenerate && (
+        <p role="status">
+          {access.plan.message}
+          {access.plan.code !== "plan_pending" && (
+            <>{" "}<a href="/credits">{access.plan.code === "plan_exhausted" ? "Request more credits" : "Review plan"}</a></>
+          )}
+        </p>
+      )}
       <div className={styles.toolbar}>
         <div className={styles.tabs} role="tablist" aria-label="Assistant conversations" onKeyDown={(event) => {
           if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

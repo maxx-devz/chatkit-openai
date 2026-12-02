@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import styles from "./portal-usage.module.css";
 import { providerBillingUrl, providerStatus } from "@/lib/openai-issues";
 import AiSpending from "./ai-spending";
 import OpenAIUsageReport from "./openai-usage-report";
+import RecentAiRequests from "./recent-ai-requests";
+import AiModelControls from "./ai-model-controls";
 import ClearAiUsageHistory from "./clear-ai-usage-history";
 
 const number = value => new Intl.NumberFormat().format(Number(value) || 0);
 
 export default function PortalUsage() {
   const [snapshot, setSnapshot] = useState({ data: null, error: "" });
-  const refreshRef = useRef(null);
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -36,7 +37,6 @@ export default function PortalUsage() {
         if (active && refreshQueued) { refreshQueued = false; void refresh(); }
       }
     }
-    refreshRef.current = refresh;
     void refresh();
     const interval = setInterval(refresh, 15000);
     window.addEventListener("focus", refresh);
@@ -49,7 +49,6 @@ export default function PortalUsage() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("aoc:ai-usage-changed", refresh);
       document.removeEventListener("visibilitychange", refresh);
-      refreshRef.current = null;
     };
   }, []);
 
@@ -69,8 +68,10 @@ export default function PortalUsage() {
     <section className={styles.panel} id="portal-usage" aria-labelledby="portal-usage-title">
       <div className={styles.heading}>
         <div><h2 id="portal-usage-title">AI chat usage & provider status</h2><p>Recorded chat activity and the latest {providerLabel} API result. Client credit limits follow their active plans.</p></div>
-        <button type="button" onClick={() => refreshRef.current?.()}>Refresh usage</button>
+        <button type="button" onClick={() => window.dispatchEvent(new Event("aoc:ai-usage-changed"))}>Refresh usage</button>
       </div>
+      <RecentAiRequests />
+      <AiModelControls />
       <OpenAIUsageReport />
       {snapshot.auditWarning && <p className={styles.notice} role="status">{snapshot.auditWarning}</p>}
       {error && <p className={styles.error} role="alert">{error} {data ? "The figures below are from the last successful refresh." : ""}</p>}

@@ -1,15 +1,22 @@
 """Exercise the real client agent and ChatKit bridge with a fake provider."""
+import asyncio
 import json
 import os
 import sys
 import unittest
 from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 from openai import AsyncOpenAI
-from chatkit.types import Page, AssistantMessageItem, AssistantMessageContent
+from agents.stream_events import RawResponsesStreamEvent
+from openai.types.responses import (
+    ResponseOutputItemAddedEvent, ResponseOutputItemDoneEvent, ResponseOutputMessage,
+    ResponseOutputText, ResponseOutputTextAnnotationAddedEvent, ResponseTextDeltaEvent,
+)
+from chatkit.types import ThreadMetadata, Page, AssistantMessageItem, AssistantMessageContent
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,9 +24,53 @@ from ai_provider import configure_agents
 from assistant import PortalChatKitServer
 from provider_errors import provider_issue
 from store import Context, PostgresStore
+from streaming import PortalAgentContext, stream_portal_response
 
 
 class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_provider_citations_do_not_interrupt_the_client_reply(self):
+        # Match a provider annotation parsed by OpenAI but rejected by
+        # ChatKit's strict annotation converter (missing citation offsets).
+        reply = "Here is the FAQ section you asked about."
+        citation = {"type": "url_citation", "url": "https://example.test/private-reference"}
+        item = ResponseOutputMessage(id="msg_cited", role="assistant", type="message",
+                                     status="in_progress", content=[])
+        complete_item = item.model_copy(update={"status": "completed", "content": [
+            ResponseOutputText.model_construct(type="output_text", text=reply, annotations=[citation]),
+        ]})
+        events = [
+            ResponseOutputItemAddedEvent(type="response.output_item.added", item=item,
+                                         output_index=0, sequence_number=0),
+            ResponseTextDeltaEvent(type="response.output_text.delta", item_id=item.id,
+                                   delta="Here is the FAQ section ", output_index=0,
+                                   content_index=0, sequence_number=1, logprobs=[]),
+            ResponseOutputTextAnnotationAddedEvent.model_construct(
+                type="response.output_text.annotation.added", item_id=item.id, content_index=0,
+                output_index=0, annotation_index=0, sequence_number=2, annotation=citation),
+            ResponseOutputItemDoneEvent(type="response.output_item.done", item=complete_item,
+                                        output_index=0, sequence_number=3),
+        ]
+
+        async def raw_events():
+            for event in events:
+                yield RawResponsesStreamEvent(data=event)
+
+        store = MagicMock(spec=PostgresStore)
+        store.load_thread_items.return_value = Page(data=[])
+        context = PortalAgentContext(thread=ThreadMetadata(id="thr_cited", created_at=datetime.now(timezone.utc)),
+                                     store=store, request_context=Context(AsyncMock(), "1", "2", "Test client", {}))
+        try:
+            observed = [event async for event in stream_portal_response(context, SimpleNamespace(stream_events=raw_events))]
+        finally:
+            await context.close_stream()
+
+        deltas = [event.update.delta for event in observed if event.type == "thread.item.updated"
+                  and event.update.type == "assistant_message.content_part.text_delta"]
+        self.assertEqual(deltas, ["Here is the FAQ section", " you asked about."])
+        self.assertEqual(observed[-1].item.content[0].text, reply)
+        self.assertEqual(observed[-1].item.content[0].annotations, [])
+        self.assertNotIn("private-reference", str(observed))
+
     async def test_openrouter_client_reply_reaches_chatkit(self):
         await self.check_client_reply("openrouter/free")
 
@@ -51,15 +102,48 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_credential_output_is_redacted_before_wire_and_persistence(self):
         await self.check_client_reply("vendor/model:free", reply_text="Hello from AOC.\nPassword: PlainPass123!\nReady for review.")
 
+    async def test_safe_reply_reaches_chatkit_before_the_mock_provider_finishes(self):
+        await self.check_client_reply(
+            "vendor/model:free",
+            reply_text="Hello from AOC. Here is the remaining part of the answer.",
+            verify_incremental=True,
+        )
+
     async def test_index_tool_round_trip_reaches_the_actual_chatkit_stream(self):
         await self.check_client_reply("vendor/model:free", prompt="Latest SEO activities?", indexed=True)
 
+    async def test_dashboard_filenames_reach_the_model_without_an_attachment(self):
+        await self.check_client_reply(
+            "vendor/model:free", prompt="What files are in my shared documents?",
+            shared_documents={"available": True, "has_more": False, "items": [{
+                "title": "Water campaign", "filename": "campaign.webp", "description": "Approved asset",
+                "mime_type": "image/webp", "published_at": "2026-11-26T09:00:00.000Z",
+            }]},
+        )
+
     async def check_client_reply(self, model, site_model=None, follow_up=False, legacy=False,
-                                 general=False, prompt="Who are you?", reply_text=None, indexed=False):
+                                 general=False, prompt="Who are you?", reply_text=None, indexed=False,
+                                 shared_documents=None, verify_incremental=False):
         requests = []
         wires = []
+        provider_finished = False
+        first_delta_seen = asyncio.Event()
+
+        class MockReplyStream(httpx2.AsyncByteStream):
+            async def __aiter__(self):
+                nonlocal provider_finished
+                yield first_chunk.encode()
+                try:
+                    await asyncio.wait_for(first_delta_seen.wait(), timeout=3)
+                except TimeoutError:
+                    pass  # Let the assertion report that the bridge waited for completion.
+                provider_finished = True
+                yield remaining_chunks.encode()
+
+        first_chunk = remaining_chunks = ""
 
         def handle(request):
+            nonlocal first_chunk, remaining_chunks
             requests.append(request)
             chunks = [
                 {"index": 0, "delta": {"role": "assistant", "content": (reply_text or f"Hello from AOC. Reply {len(requests)}.")[:25]}, "finish_reason": None},
@@ -76,6 +160,10 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
                 "id": "chatcmpl-test", "object": "chat.completion.chunk", "created": 1,
                 "model": "test/free", "choices": [choice],
             }) + "\n\n" for choice in chunks) + "data: [DONE]\n\n"
+            if verify_incremental:
+                boundary = wire.index("\n\n") + 2
+                first_chunk, remaining_chunks = wire[:boundary], wire[boundary:]
+                return httpx2.Response(200, headers={"content-type": "text/event-stream"}, stream=MockReplyStream())
             return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=wire)
 
         store = MagicMock(spec=PostgresStore)
@@ -109,6 +197,7 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
         store.load_thread_items.side_effect = load_items
         context = Context(AsyncMock(), "1", "2", "Be helpful.", {"display_name": "Test client"})
         context.chat_mode = "general" if general else "work"
+        context.shared_documents = shared_documents
         context.hubstaff = None if general else {"workflow": {"columns": []}}
         if indexed:
             context.hubstaff = {"index":{"available":True,"metadataComplete":True}}
@@ -136,7 +225,17 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
                             "content": [{"type": "input_text", "text": prompt}],
                             "attachments": [], "inference_options": {}}},
                     }).encode(), context)
-                    wire = b"".join([chunk async for chunk in stream]).decode()
+                    chunks = []
+                    early_delta = False
+                    async for chunk in stream:
+                        chunks.append(chunk)
+                        event = json.loads(chunk.decode().removeprefix("data: "))
+                        if event.get("update", {}).get("type") == "assistant_message.content_part.text_delta":
+                            early_delta |= not provider_finished
+                            first_delta_seen.set()
+                    if verify_incremental:
+                        self.assertTrue(early_delta, "The browser must receive reply text before the provider completes")
+                    wire = b"".join(chunks).decode()
                     wires.append(wire)
                     if failure.called:
                         self.fail(str(failure.call_args.args[0]))
@@ -164,9 +263,14 @@ class ClientStreamTests(unittest.IsolatedAsyncioTestCase):
         if indexed:
             self.assertIn("search_project_tasks",str(body.get("tools")))
             self.assertIn("Verified SEO update",str(json.loads(requests[-1].content)["messages"]))
-        else:
+        elif not shared_documents:
             self.assertFalse(body.get("tools"))
-        if not general:
+        if shared_documents:
+            messages = body["messages"]
+            self.assertIn("campaign.webp", str(messages))
+            self.assertNotIn("image_url", str(messages))
+            self.assertEqual(messages[-1]["content"], [{"type": "text", "text": prompt}])
+        elif not general:
             self.assertIn("Current verified, read-only Hubstaff snapshot", str(body["messages"]))
         if follow_up:
             history = json.loads(requests[-1].content)["messages"]

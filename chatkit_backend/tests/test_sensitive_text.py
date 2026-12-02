@@ -11,7 +11,8 @@ from streaming import sanitized_message_events
 from store import Context, PostgresStore
 from source_privacy import redact_source_details
 from chatkit.types import (AssistantMessageItem, AssistantMessageContent, ThreadItemAddedEvent,
-                           ThreadItemDoneEvent, ThreadItemUpdatedEvent, AssistantMessageContentPartTextDelta)
+                           ThreadItemDoneEvent, ThreadItemUpdatedEvent, AssistantMessageContentPartAdded,
+                           AssistantMessageContentPartTextDelta)
 
 
 def message(text):
@@ -64,7 +65,67 @@ class SensitiveTextTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(secret, safe)
         self.assertIn(link, safe)
 
-    async def test_no_candidate_text_is_emitted_before_a_complete_message(self):
+    async def test_safe_text_streams_before_provider_completion(self):
+        complete = False
+        intro = "Your approved report is ready. "
+        tail = "Open it from Documents."
+        async def source():
+            yield ThreadItemAddedEvent(item=message(""))
+            for delta in (intro, tail):
+                yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartTextDelta(
+                    content_index=0, delta=delta))
+            nonlocal complete
+            complete = True
+            yield ThreadItemDoneEvent(item=message(intro + tail))
+
+        deltas = []
+        async for event in sanitized_message_events(source()):
+            if isinstance(getattr(event, "update", None), AssistantMessageContentPartTextDelta):
+                deltas.append(event.update.delta)
+                if len(deltas) == 1:
+                    self.assertFalse(complete)
+                    self.assertEqual(deltas[0], intro.rstrip())
+        self.assertEqual("".join(deltas), intro + tail)
+
+    async def test_protected_constructs_split_across_deltas_stay_off_wire(self):
+        context = Context(AsyncMock(), "1", "2", "Test", {}, source_references=[{"name": "Confidential Reference"}])
+        cases = [
+            (("Password ", "is\n", "canary-value"), "canary-value"),
+            (("-----BE", "GIN PRIVATE KEY-----\n", "keymaterial"), "keymaterial"),
+            (("firstcanary ", "secondcanary"), "firstcanary"),
+            (("Confidential\n", "Reference"), "Confidential"),
+            (("[Internal ", "citation\n", "SRC-abcdefghijkl]"), "Internal"),
+            (("https://docs.", "google.com/document/d/private-id"), "private-id"),
+            (("sk-proj-abcde", "fghijklmnopqrst"), "sk-proj"),
+        ]
+        for pieces, canary in cases:
+            with self.subTest(canary=canary):
+                async def source():
+                    intro = "Your approved report is ready. "
+                    yield ThreadItemAddedEvent(item=message(""))
+                    for delta in (intro, *pieces, "\nFinal line."):
+                        yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartTextDelta(
+                            content_index=0, delta=delta))
+                    yield ThreadItemDoneEvent(item=message(intro + "".join(pieces) + "\nFinal line."))
+                with unittest.mock.patch.dict("os.environ", {"TEST_STREAM_SECRET": "firstcanary secondcanary"}):
+                    events = [event async for event in sanitized_message_events(source(), context)]
+                wire = str([event.model_dump() for event in events])
+                self.assertNotIn(canary, wire)
+                self.assertIn("Your approved report is ready.", wire)
+
+    async def test_existing_part_text_participates_in_sanitizing_following_deltas(self):
+        async def source():
+            yield ThreadItemAddedEvent(item=message(""))
+            yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartAdded(
+                content_index=0, content=AssistantMessageContent(text="Password: ")))
+            yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartTextDelta(
+                content_index=0, delta="long-canary-that-could-stream and other words "))
+            yield ThreadItemDoneEvent(item=message("Password: long-canary-that-could-stream and other words "))
+
+        events = [event async for event in sanitized_message_events(source())]
+        self.assertNotIn("long-canary", str([event.model_dump() for event in events]))
+
+    async def test_credential_label_holds_candidate_text_until_complete(self):
         async def source():
             yield ThreadItemAddedEvent(item=message("Password: Plain"))
             yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartTextDelta(content_index=0, delta="Pass123!"))
@@ -73,6 +134,21 @@ class SensitiveTextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event.type for event in events], ["thread.item.added", "thread.item.updated", "thread.item.updated", "thread.item.done"])
         self.assertNotIn("PlainPass", str([event.model_dump() for event in events]))
         self.assertIn("Ready for review", events[-1].item.content[0].text)
+
+    async def test_failed_stream_removes_the_visible_unfinished_reply(self):
+        async def source():
+            yield ThreadItemAddedEvent(item=message(""))
+            yield ThreadItemUpdatedEvent(item_id="msg_1", update=AssistantMessageContentPartTextDelta(
+                content_index=0, delta="Your approved report is ready. "))
+            raise RuntimeError("synthetic stream failure")
+
+        emitted = []
+        with self.assertRaisesRegex(RuntimeError, "synthetic stream failure"):
+            async for event in sanitized_message_events(source()):
+                emitted.append(event)
+        self.assertEqual(emitted[-2].update.delta, "Your approved report is ready.")
+        self.assertEqual(emitted[-1].type, "thread.item.removed")
+        self.assertEqual(emitted[-1].item_id, "msg_1")
 
     async def test_cancelled_or_failed_candidate_never_leaks(self):
         async def source():

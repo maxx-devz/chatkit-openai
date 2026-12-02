@@ -2,8 +2,30 @@
 import {useEffect,useMemo,useState} from 'react';
 import {usageTimeline} from '../../lib/openai-usage-chart.js';
 import UsageAreaChart from './usage-area-chart';
+import SortableUsageTable from './sortable-usage-table';
 import {openAIUsageCsv,reportNumber,reportUsd} from '../../lib/openai-usage-format.js';
 import styles from './openai-usage-report.module.css';
+
+const newestFirst = { key: "date", direction: "descending" };
+const identityColumns = [
+  { key: "date", label: "Date · UTC" },
+  { key: "organizationId", label: "Organization ID", format: value => value || "Not supplied" },
+  { key: "projectId", label: "Project ID", format: value => value || "Unassigned / not supplied" },
+];
+const tokenColumns = [
+  ...identityColumns,
+  { key: "model", label: "Model", format: value => value || "Not supplied" },
+  { key: "requests", label: "Requests", numeric: true, format: reportNumber },
+  { key: "inputTokens", label: "Input", numeric: true, format: reportNumber },
+  { key: "cachedInputTokens", label: "Cached input", numeric: true, format: reportNumber },
+  { key: "outputTokens", label: "Output", numeric: true, format: reportNumber },
+];
+const costColumns = [
+  ...identityColumns,
+  { key: "model", label: "Model", format: () => "Not attributed by Costs API" },
+  { key: "lineItem", label: "Cost category", format: value => value || "Not supplied" },
+  { key: "amountUsd", label: "USD", numeric: true, format: reportUsd },
+];
 
 export default function OpenAIUsageReport(){
  const [month,setMonth]=useState(()=>new Date().toISOString().slice(0,7)),[refresh,setRefresh]=useState(0);
@@ -24,6 +46,18 @@ export default function OpenAIUsageReport(){
   void load();return ()=>{active=false;controller.abort();};
  },[month,refresh]);
  const data=snapshot.data?.period===month?snapshot.data:null,usage=data?.usage,costs=data?.costs;
+ const autoRefresh = data?.configured === true && month === new Date().toISOString().slice(0, 7);
+ useEffect(() => {
+  if (!autoRefresh) return;
+  const timer = setInterval(() => {
+   if (!document.hidden) setRefresh(value => value + 1);
+  }, 60000);
+  return () => clearInterval(timer);
+ }, [autoRefresh, month]);
+ const tokenRows = useMemo(() => (usage?.rows || []).map(row => ({ ...row, organizationId: data?.organizationId })), [usage, data?.organizationId]);
+ const costRows = useMemo(() => (costs?.rows || []).map(row => ({ ...row, organizationId: data?.organizationId })), [costs, data?.organizationId]);
+ const projectScoped = data?.scope?.kind === "projects";
+ const organizationUnconfirmed = data?.connectionSource === "paired" && data.organizationMatch === "not_supplied";
  const ready=usage?.status==='ready'||costs?.status==='ready';
  function download(){if(!ready)return;const url=URL.createObjectURL(new Blob([openAIUsageCsv(data)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='openai-usage-costs-'+month+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  const modelNames=useMemo(()=>[...new Set((usage?.rows||[]).map(row=>row.model||'__unknown'))].sort(),[usage]);
@@ -45,8 +79,17 @@ export default function OpenAIUsageReport(){
   <div className={styles.heading}><div><span className={styles.eyebrow}>OPENAI USAGE & COSTS</span><h3>Adoption &amp; consumption</h3><p>Track your OpenAI spending and model activity.</p></div><span className={`${styles.connection} ${ready?styles.connected:''}`}><i/>{missing?'Admin key required':ready?'Provider reported':snapshot.loading?'Loading report':'Report unavailable'}</span></div>
   <div className={styles.controls}><label>Report month · UTC<input type="month" max={new Date().toISOString().slice(0,7)} value={month} onChange={event=>{if(event.target.value){setMonth(event.target.value);setSelectedDay(null);}}}/></label><button type="button" disabled={snapshot.loading} onClick={()=>setRefresh(value=>value+1)}>{snapshot.loading?'Loading report…':'Refresh OpenAI report'}</button><button type="button" disabled={!ready||snapshot.loading} onClick={download}>Export OpenAI CSV</button><a className={styles.dashboardLink} href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">Open OpenAI dashboard ↗</a></div>
   {snapshot.error&&<p className={styles.warning} role="alert">{snapshot.error}{data?' Last successful figures remain visible.':''}</p>}
-  {data?.configured&&<div className={styles.scope}><strong>{data.scope.kind==='projects'?'Selected OpenAI projects':'Entire OpenAI organization'}</strong><span>{data.scope.kind==='projects'?'Saved project filter · '+data.scope.projectIds.join(', '):'Includes other projects and applications. Organization ID: '+(data.organizationId||'Not supplied by OpenAI')}</span></div>}
-  {data?.connectionSource==='paired'&&data.organizationMatch==='not_supplied'&&<p className={styles.warning}>OpenAI did not supply enough organization metadata to compare both keys. These totals belong to the reporting key’s organization; they are not verified as portal-only spending.</p>}
+  {data?.configured && <div className={styles.scope}>
+   <strong>{projectScoped ? "Selected OpenAI projects" : "Entire OpenAI organization"}</strong>
+   {projectScoped ? <>
+    <span>Saved project filter · {data.scope.projectIds.join(", ")}</span>
+    <span>{data.projectMatch && "Chat and reporting use the same OpenAI project. "}Totals can include other apps using this project.</span>
+   </> : <span>Includes other projects and applications. Organization ID: {data.organizationId || "Not supplied by OpenAI"}</span>}
+  </div>}
+  {organizationUnconfirmed && !data.projectMatch && <p className={styles.warning}>
+   {projectScoped ? "Reporting is filtered to the selected project. The portal could not confirm that both connections use it."
+    : "OpenAI did not return enough information to confirm that the chat and reporting keys use the same organization."}
+  </p>}
   {usage?.status==='unavailable' &&<p role="alert" className={styles.warning}><strong>Tokens unavailable. </strong>{usage.message}</p>}
   {costs?.status==='unavailable'&&<p role="alert" className={styles.warning}><strong>Costs unavailable. </strong>{costs.message}</p>}
   <div className={styles.consumption}>
@@ -62,10 +105,20 @@ export default function OpenAIUsageReport(){
   {day&&<div className={styles.dayDetails} aria-label="Selected day usage"><div><strong>{new Date(day.date+'T00:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'})} · UTC</strong><p>{modelLabel(selectedModel)} · Provider-reported daily totals. Costs cover all models.</p></div><dl><div><dt>Cost</dt><dd>{day.cost===null?'Unavailable':reportUsd(String(day.cost))}</dd></div><div><dt>Input tokens</dt><dd>{reportNumber(day.input)}</dd></div><div><dt>Output tokens</dt><dd>{reportNumber(day.output)}</dd></div><div><dt>Model requests</dt><dd>{reportNumber(day.requests)}</dd></div></dl><div className={styles.selectedModels}><strong>Models on this date</strong>{[...new Set(selectedRows.filter(row=>row.date===day.date).map(row=>row.model||"Not supplied"))].map(name=><span key={name}>{name}</span>)}{!selectedRows.some(row=>row.date===day.date)&&<span>No reported requests</span>}</div><button type="button" onClick={()=>setSelectedDay(null)}>Clear date selection</button></div>}
   {missing&&<div className={styles.setup}><div className={styles.setupHeading}><span className={styles.setupIcon} aria-hidden="true">↗</span><div><strong>Connect reporting</strong><p>{data.setupMessage}</p><p>Configure <code>OPENAI_ADMIN_KEY</code> for environment-only reporting, or pair the saved chat connection below. No usage figures are shown until connected.</p></div></div><a className={styles.dashboardLink} href="/admin?view=security#ai-provider-settings">Configure chat &amp; reporting keys</a><details><summary>How to connect OpenAI reporting</summary><ol><li>Create an organization Admin API key with Usage and Costs read access.</li><li>Set this key privately on the Next.js server.</li><li>Optionally set <code>OPENAI_USAGE_PROJECT_IDS</code> to restrict the report to portal projects.</li></ol><a href="https://platform.openai.com/settings/organization/admin-keys" target="_blank" rel="noreferrer">Create reporting key ↗</a><p>Keep the Admin key out of chat and client settings. It does not replace your paid chat key.</p></details></div>}
   {data?.configured&&<>
-   {usage?.status==='ready'&&<details className={styles.details} open><summary>Token usage by day and model ({usage.rows.length})</summary>{usage.rows.length?<div className={styles.table}><table><caption>OpenAI token usage · {month} UTC</caption><thead><tr><th>Date · UTC</th><th>Organization ID</th><th>Project ID</th><th>Model</th><th>Requests</th><th>Input</th><th>Cached input</th><th>Output</th></tr></thead><tbody>{usage.rows.map((row,index)=><tr key={index}><td>{row.date}</td><td>{data.organizationId||'Not supplied'}</td><td>{row.projectId||'Unassigned / not supplied'}</td><td>{row.model||'Not supplied'}</td><td>{reportNumber(row.requests)}</td><td>{reportNumber(row.inputTokens)}</td><td>{reportNumber(row.cachedInputTokens)}</td><td>{reportNumber(row.outputTokens)}</td></tr>)}</tbody></table></div>:<p>No token usage has been reported for this month.</p>}</details>}
-   {costs?.status==='ready'&&<details className={styles.details}><summary>Costs by day and category ({costs.rows.length})</summary>{costs.rows.length?<div className={styles.table}><table><caption>OpenAI reported costs · {month} UTC</caption><thead><tr><th>Date · UTC</th><th>Organization ID</th><th>Project ID</th><th>Model</th><th>Cost category</th><th>USD</th></tr></thead><tbody>{costs.rows.map((row,index)=><tr key={index}><td>{row.date}</td><td>{data.organizationId||'Not supplied'}</td><td>{row.projectId||'Unassigned / not supplied'}</td><td>Not attributed by Costs API</td><td>{row.lineItem||'Not supplied'}</td><td>{reportUsd(row.amountUsd)}</td></tr>)}</tbody></table></div>:<p>No costs have been reported for this month.</p>}</details>}
+   {usage?.status === "ready" && <details className={styles.details} open>
+    <summary>Token usage by day and model ({tokenRows.length})</summary>
+    {tokenRows.length ? <SortableUsageTable key={month} caption={`OpenAI token usage · ${month} UTC`}
+      rows={tokenRows} columns={tokenColumns} defaultSort={newestFirst} newestKey="date" /> :
+      <p>No token usage has been reported for this month.</p>}
+   </details>}
+   {costs?.status === "ready" && <details className={styles.details}>
+    <summary>Costs by day and category ({costRows.length})</summary>
+    {costRows.length ? <SortableUsageTable key={month} caption={`OpenAI reported costs · ${month} UTC`}
+      rows={costRows} columns={costColumns} defaultSort={newestFirst} newestKey="date" /> :
+      <p>No costs have been reported for this month.</p>}
+   </details>}
    <p className={styles.note}>OpenAI reports can be delayed. Costs can include tools, images and storage that are not represented by completion token totals. Costs are grouped by project and category, not by individual chat. This report does not change a client’s credits or resolve a specific reply’s usage record.</p>
-   <p className={styles.updated}>Fetched {new Date(data.fetchedAt).toLocaleString()} · {data.cached?'Cached report':'Provider refresh'} · Server cache: {data.cacheSeconds} seconds. Refresh is manual.</p>
+   <p className={styles.updated}>Fetched {new Date(data.fetchedAt).toLocaleString()} · {data.cached?'Cached report':'Provider refresh'} · Server cache: {data.cacheSeconds} seconds. {autoRefresh ? "The current month updates automatically every minute while visible." : "Use Refresh OpenAI report to update this month."}</p>
   </>}
  </section>;
 }

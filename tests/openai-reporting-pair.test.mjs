@@ -22,3 +22,24 @@ test('network errors are sanitized and secrets remain encrypted and purpose chec
  await assert.rejects(verifyOpenAIReportingPair(input,{fetchImpl:async()=>{throw Error(input.adminKey);}}),error=>error.status===503&&!error.message.includes(input.adminKey));
  const secret='synthetic-encryption-key-at-least-32-characters',sealed=sealReportingKey(input.adminKey,secret);assert.equal(unsealReportingKey(sealed,secret),input.adminKey);assert.ok(!sealed.includes(input.adminKey));assert.throws(()=>unsealReportingKey(sealProviderKey('openai',input.chatKey,secret),secret));assert.match(chatKeyFingerprint(input.chatKey),/^[a-f0-9]{64}$/);
 });
+
+
+test('explicit organization and project IDs scope chat verification and both reports', async () => {
+ const f=fixture();const p=await verifyOpenAIReportingPair({...input,organizationId:'org-A',projectId:'proj_A'},f);
+ assert.equal(p.binding.scope,'project');assert.equal(p.binding.projectId,'proj_A');
+ assert.equal(f.calls[0].options.headers['OpenAI-Organization'],'org-A');assert.equal(f.calls[0].options.headers['OpenAI-Project'],'proj_A');
+ for(const call of f.calls.slice(1)){assert.equal(call.url.searchParams.get('project_ids'),'proj_A');assert.equal(call.options.headers['OpenAI-Organization'],'org-A');}
+ assert.ok(reportingBindingMatches(p.binding,input.chatKey));
+});
+test('bad IDs fail before network access and mismatched provider identities never become bindings',async()=>{
+ for(const fields of [{organizationId:'org-B\r\nInjected: x'},{projectId:'foreign-project'},{organizationId:{id:'org-A'}},{projectId:123}]){
+  const f=fixture();await assert.rejects(verifyOpenAIReportingPair({...input,...fields},f),OpenAIReportingError);assert.equal(f.calls.length,0);
+ }
+ for(const fields of [{organizationId:'org-B'},{projectId:'proj_B'}])await assert.rejects(verifyOpenAIReportingPair({...input,...fields},fixture()),OpenAIReportingError);
+});
+test('project scope needs a known organization, while optional organization routing can use accepted headers',async()=>{
+ await assert.rejects(verifyOpenAIReportingPair({...input,projectId:'proj_A'},fixture({noHeaders:true})),/Organization ID/);
+ const f=fixture({noHeaders:true}),p=await verifyOpenAIReportingPair({...input,organizationId:'org-A'},f);
+ assert.equal(p.binding.scope,'organization');assert.equal(p.binding.organizationId,'org-A');assert.equal(p.binding.organizationMatch,'not_supplied');
+ assert.ok(f.calls.every(call=>call.options.headers['OpenAI-Organization']==='org-A'));
+});

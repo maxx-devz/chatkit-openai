@@ -34,3 +34,23 @@ test("settings load safely with only one connected provider and preserve model-b
     else process.env.PROVIDER_SETTINGS_SECRET = oldSecret;
   }
 });
+
+
+test("runtime headers apply verified organization-only and project scopes without forwarding a stale binding",async()=>{
+ const {reportingBindingMatches,chatKeyFingerprint}=await import('../lib/openai-reporting-pair.js');
+ const privateKey='synthetic-runtime-key';
+ const row={provider:'openai',encrypted_key:'sealed-fixture',model:'gpt-6-luna',active:true};
+ const mocks={databasePool:{query:async()=>({rows:[row]})},resolveAiProvider:env=>({id:'openai',apiKey:env.OPENAI_API_KEY,model:'gpt-6-luna'}),
+  unsealProviderKey:()=>privateKey,sealProviderKey:()=>{},validateProvider:()=>{},validateProviderKey:()=>{},recordPortalAuditEvent:()=>{},
+  reportingBindingMatches,OpenAIReportingError:Error,sealReportingKey:()=>{},unsealReportingKey:()=>{},providerSetupMessage:()=>{}};
+ const key='provider_scope_'+randomUUID();globalThis[key]=mocks;
+ try{
+  const source=await readFile(new URL('../lib/provider-settings.js',import.meta.url),'utf8');
+  const module=await import(`data:text/javascript;base64,${Buffer.from(`const {${Object.keys(mocks)}}=globalThis[${JSON.stringify(key)}];\n`+source.replace(/^import .*;\r?\n/gm,'')).toString('base64')}`);
+  for(const [binding,expected] of [
+   [{scope:'organization',organizationId:'org-A',chatKeyHash:chatKeyFingerprint(privateKey)},{'OpenAI-Organization':'org-A'}],
+   [{scope:'project',organizationId:'org-A',projectId:'proj_A',chatKeyHash:chatKeyFingerprint(privateKey)},{'OpenAI-Organization':'org-A','OpenAI-Project':'proj_A'}],
+   [{scope:'project',organizationId:'org-A',projectId:'proj_A',chatKeyHash:'stale'},{}],
+  ]){row.reporting_binding=binding;assert.deepEqual((await module.getRuntimeProvider('openai')).defaultHeaders||{},expected);}
+ }finally{delete globalThis[key];}
+});
