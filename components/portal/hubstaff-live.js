@@ -426,7 +426,7 @@ export function HubstaffMonthGlance({detailed=false}) {
   );
 }
 
-export function HubstaffProjectProgress({canUseAi=false}) {
+export function HubstaffProjectProgress({canUseAi=false,showReviewSummary=true}) {
   const {
     data,
     status,
@@ -535,7 +535,7 @@ export function HubstaffProjectProgress({canUseAi=false}) {
             </div>
             <a href={data.project.url} target="_blank" rel="noreferrer">Open Hubstaff</a>
           </div>
-          {reviewCount>0 && <p className={styles.reviewNotice}><strong>{reviewCount} {reviewCount===1?"task is":"tasks are"} awaiting client review.</strong> Expand the review stage below to open the tasks. Opening a task does not approve it.</p>}
+          {showReviewSummary && reviewCount>0 && <p className={styles.reviewNotice}><strong>{reviewCount} {reviewCount===1?"task is":"tasks are"} awaiting client review.</strong> Expand the review stage below to open the tasks. Opening a task does not approve it.</p>}
           {workflowStatus === "loading" || workflowStatus === "waiting" ? (
             <div className={styles.workflowSkeleton} aria-label="Loading workflow">
               {Array.from({ length: 4 }, (_, index) => <i key={index} />)}
