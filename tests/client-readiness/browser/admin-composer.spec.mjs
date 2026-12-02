@@ -90,6 +90,16 @@ test("mention completion sends once, creates cards, and does not open a preview 
   await noOverflow(page);
 });
 
+test("natural requests create saved cards without choosing a widget", async ({ page }) => {
+  const state = await setup(page);
+  await ask(page, "Show a chart of A = 0 and B = 10 sample hours.");
+  await expect(card(page, report)).toBeVisible();
+  await expect(file(page, report)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(JSON.parse(state.requests[0].body).widgetType).toBeUndefined();
+  await noOverflow(page);
+});
+
 test("files are staged until Ask assistant and contents are not saved in browser history", async ({ page }) => {
   const state = await setup(page);
   const fixture = { name: "fixture.csv", mimeType: "text/csv", buffer: Buffer.from("Category,Hours\nFIXTURE_FILE_CONTENT_ONLY,10") };
@@ -219,7 +229,7 @@ test("HTML is sandboxed and only mounted while preview is open", async ({ page }
   await close(page).click(); await expect(page.locator("iframe")).toHaveCount(0); expect(state.requests).toHaveLength(0);
 });
 
-test("follow-up requests include the new location metadata, not generated HTML", async ({ page }) => {
+test("follow-ups include bounded report context and readable saved originals", async ({ page }) => {
   await seedHistory(page, [historySession("Saved chart", [report])]);
   const state = await setup(page); await ask(page, "Where is my saved chart?");
   await expect.poll(() => state.requests.length).toBe(1);
@@ -227,4 +237,9 @@ test("follow-up requests include the new location metadata, not generated HTML",
   expect(messages).toContain("Saved widget in this conversation:");
   expect(messages).toContain("generated_files_sidebar");
   expect(messages).toContain(report.title); expect(messages).not.toContain("below_chat"); expect(messages).not.toContain("<iframe");
+  expect(messages).toContain("Synthetic fixture");
+  const saved = JSON.parse(state.requests[0].body).savedOutputs;
+  expect(saved).toHaveLength(1);
+  expect(saved[0].id).toBe(report.id);
+  expect(saved[0].content.charts[0].series[0].values).toEqual([0, 10]);
 });

@@ -114,7 +114,7 @@ class VisualOutputs(unittest.IsolatedAsyncioTestCase):
             self.assertIn("create_visual_output",names)
             self.assertIn("read_visual_output",names)
             if mode=="general":
-                self.assertEqual(set(names),{"create_visual_output","read_visual_output"})
+                self.assertEqual(set(names),{"create_visual_output","read_visual_output","list_visual_outputs"})
             self.assertIn("ABOVE",agent.instructions)
         ctx=context();ctx.preview=True
         self.assertNotIn("create_visual_output",[t.name for t in make_agent(ctx).tools])

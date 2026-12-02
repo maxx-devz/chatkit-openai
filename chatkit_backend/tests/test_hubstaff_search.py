@@ -80,7 +80,7 @@ class ProjectSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await search_index(context))["available"])
 
     async def test_four_searches_max_per_reply(self):
-        context=self.context();context.hubstaff_search_calls=4
+        context=self.context();context.hubstaff_search_calls=10
         self.assertFalse((await search_index(context))["available"])
         context.db.execute.assert_not_called()
 
@@ -137,7 +137,7 @@ class ProjectSearchTests(unittest.IsolatedAsyncioTestCase):
             context=self.context()
             context.db.execute.return_value.fetchone.side_effect=[{"authorized":False}]
             self.assertFalse((await function(context,*args))["available"])
-            for change in [{"chat_mode":"general"},{"preview":True},{"hubstaff_search_calls":4}]:
+            for change in [{"chat_mode":"general"},{"preview":True},{"hubstaff_search_calls":10}]:
                 context=self.context()
                 for key,value in change.items():setattr(context,key,value)
                 self.assertFalse((await function(context,*args))["available"])

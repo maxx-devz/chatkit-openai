@@ -13,6 +13,7 @@ import AdminAssistantDashboard, {
 import {validOutput} from "@/lib/assistant-output-format";
 import {widgetById} from "@/lib/admin-assistant-widgets";
 import {normalizeAdminDashboardView} from "@/lib/admin-dashboard-view";
+import {adminOutputReference, savedAdminOutputsForRequest, boundedAdminRequestHistory} from "@/lib/admin-assistant-context";
 
 const STARTERS = [
   "Give me a concise operations summary for the selected client.",
@@ -172,41 +173,18 @@ function completedRequestHistory(messages) {
       continue;
     }
 
-if (validOutput(assistantMessage.dashboard)) {
-  const saved = assistantMessage.dashboard;
-
-  const reference =
-    "\nSaved widget in this conversation: " +
-    JSON.stringify({
-      title: saved.title,
-      kind: saved.kind,
-
-      location: "generated_files_sidebar",
-
-      saved: true,
-
-      status: saved.needsData
-        ? "needs_data"
-        : saved.reportStatus === "partial"
-          ? "partial"
-          : "ready",
-    }) +
-    ". Open it using the generated output card " +
-    "in the message or the Generated files sidebar. " +
-    "Closing the preview does not delete it.";
-
-  assistantContent =
-    widgetConfirmation(assistantContent)
-      .slice(0, 12000 - reference.length) +
-    reference;
-}
+    const reference = adminOutputReference(assistantMessage.dashboard);
+    if (reference) {
+      assistantContent = widgetConfirmation(assistantContent)
+        .slice(0, 12000 - reference.length) + reference;
+    }
     history.push(
       { role: "user", content: userContent },
       { role: "assistant", content: assistantContent },
     );
   }
 
-  return history;
+  return boundedAdminRequestHistory(history);
 }
 
 function pauseMessages(messages, assistantMessageId) {
@@ -594,6 +572,9 @@ export default function AdminAssistant({ clients }) {
     };
 
     const payload={messages:requestMessages,...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
+    const payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+    const savedOutputs = savedAdminOutputsForRequest(baseMessages, Math.max(0, 280000 - payloadBytes));
+    if (savedOutputs.length) payload.savedOutputs = savedOutputs;
     let requestBody=JSON.stringify(payload);
     if(attachments.length){requestBody=new FormData();requestBody.append("payload",JSON.stringify(payload));for(const file of attachments)requestBody.append("files",file);}
     fetch("/api/admin/assistant", {

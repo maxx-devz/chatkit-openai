@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 import path from "node:path";
-import {ADMIN_VISUAL_TOOL} from "../lib/admin-assistant-visuals.js";
+import {ADMIN_VISUAL_TOOL,parseAdminVisual} from "../lib/admin-assistant-visuals.js";
 const origin="https://portal.example";
 process.env.BETTER_AUTH_URL=origin;
 let serial=0;
-const value={title:"Fixture distribution",summary:"Fixture only",metrics:[],charts:[{type:"donut",title:"Fixture",labels:["A","B"],series:[{name:"Hours",values:[0,10],color:""}],unit:"hours",source:"Administrator fixture",period:"Fixture period"}],table:null,notes:[]};
+const value={kind:"report",title:"Fixture distribution",summary:"Fixture only",metrics:[],charts:[{type:"donut",title:"Fixture",labels:["A","B"],series:[{name:"Hours",values:[0,10],color:""}],unit:"hours",source:"Administrator fixture",period:"Fixture period"}],table:null,notes:[]};
 async function fixture({denied=false,events,providerId="openai",evidence=null,retrieval=null,turns=null}={}){
   const state={calls:[],usage:[],order:[]},key="aoc-admin-composer-route-fixture-"+(++serial);
   const provider={id:providerId,apiKey:"fixture-key-never-echo",model:"configured-fixture-model",supportsOpenAiHostedTools:providerId==="openai"};
@@ -27,14 +27,14 @@ async function fixture({denied=false,events,providerId="openai",evidence=null,re
     loadPreparedSourceContext:async()=>({references:[],instructions:""}),appendPreparedInstructions:base=>base,PREPARED_REFERENCE_NOTICE:"Reference data: ",
     DriveSourceError:class DriveSourceError extends Error{},ADMIN_ASSISTANT_INSTRUCTIONS:"Fixture admin instructions",
     adminErrorResponse:e=>Response.json({error:e.publicDetails?.message||"Unavailable"},{status:e.publicDetails?.status||503}),
-    loadAdminAssistantClient:async slug=>slug?{id:slug==="alpha"?"1":"2",name:slug,slug,memberCount:1,conversationCount:0}:null,
+    loadAdminAssistantClient:async slug=>slug?{id:slug==="alpha"?"1":"2",name:slug,slug,memberCount:1,conversationCount:0,vectorStoreId:"vs_"+slug,instructions:"Approved behavior for "+slug}:null,
     getFallbackModelCatalog:async()=>({models:[]}),getModelCatalog:async()=>({models:[]}),
   };
   f.OpenAI=class {constructor(){this.responses={create:input=>{const index=state.calls.length;state.calls.push(structuredClone(input));return {withResponse:async()=>({request_id:"fixture-provider-request",data:(async function*(){yield*(turns?.[index]||eventList);})()})};}};}};
   globalThis[Symbol.for(key)]=f;
   const stub="const f=globalThis[Symbol.for("+JSON.stringify(key)+")];export default f.OpenAI;"+Object.keys(f).filter(n=>n!=="OpenAI").map(n=>"export const "+n+"=f."+n+";").join("");
   const stubUrl="data:text/javascript;base64,"+Buffer.from(stub).toString("base64");
-  const real=new Set(["@/lib/request-security","@/lib/admin-response-stream","@/lib/sensitive-text","@/lib/admin-assistant-files","@/lib/admin-assistant-visuals","@/lib/admin-assistant-widgets","@/lib/admin-hour-widget","@/lib/admin-website-evidence"]);
+  const real=new Set(["@/lib/request-security","@/lib/admin-response-stream","@/lib/sensitive-text","@/lib/admin-assistant-files","@/lib/admin-assistant-visuals","@/lib/admin-assistant-widgets","@/lib/admin-hour-widget","@/lib/admin-website-evidence","@/lib/admin-assistant-context","@/lib/admin-saved-outputs"]);
   let code=await readFile(new URL("../app/api/admin/assistant/route.js",import.meta.url),"utf8");
   code=code.replace(/from (["'])([^"']+)\1/g,(match,_quote,spec)=>{
     if(real.has(spec))return "from "+JSON.stringify(pathToFileURL(path.resolve("lib",spec.slice("@/lib/".length)+".js")).href);
@@ -61,10 +61,10 @@ test("actual admin route validates and emits the selected widget, using the site
  assert.equal(f.state.usage[0][2].clientId,"1");
  }finally{f.cleanup();}
 });
-test("normal text chat keeps the original request size and no widget tool while completed replies still work",async()=>{
+test("normal chat exposes source and automatic output tools but still permits a plain reply",async()=>{
  const f=await fixture({events:[{type:"response.output_text.delta",delta:"Fixture reply"},{type:"response.completed",response:{usage:{input_tokens:3,output_tokens:2}}}]});
  try{const response=await f.route.POST(request({messages:[{role:"user",content:"Hello"}]}));const text=await response.text();
- assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,900);assert.ok(!f.state.calls[0].tools);}
+ assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,4096);assert.ok(f.state.calls[0].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));assert.ok(f.state.calls[0].tools.some(tool=>tool.name==="read_portal_client"));assert.doesNotMatch(text,/"type":"dashboard"/);}
  finally{f.cleanup();}
 });
 test("multipart attachment is included only in this authorised request; model output and usage remain scoped",async()=>{
@@ -86,14 +86,14 @@ test("invalid widget or unsupported provider file input fails before paid infere
  }
 });
 
-test("the screenshot's all-client hours request renders locally without a paid provider call or API cost entry",async()=>{
- const evidence={kind:"hubstaff_hours",range:{start:"2026-12-01",stop:"2026-12-02",days:2},complete:true,fetchedAt:"2026-12-02T00:00:00Z",
- rows:[{client:"Alpha",trackedHours:3,knownHours:3,remainingHours:7,estimatedRemainingHours:null,status:"complete",daily:[{date:"2026-12-01",hours:1},{date:"2026-12-02",hours:2}]}]};
- const f=await fixture({evidence});try{
- const response=await f.route.POST(request({messages:[{role:"user",content:"@Bar chart how many hours do i have on our all clients"}],widgetType:"bar"}));
+test("ordinary chart requests use the model's supported renderer without a dropdown or keyword bypass",async()=>{
+ const f=await fixture();try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Show the distribution of these figures: A=0 B=10."}]}));
  const events=(await response.text()).trim().split("\n").map(JSON.parse);
- assert.equal(events[0].type,"dashboard");assert.deepEqual(events[0].output.content.charts[0].series[0].values,[3]);
- assert.equal(events.at(-1).generatedLocally,true);assert.equal(f.state.calls.length,0);assert.equal(f.state.usage.length,0);
+ const output=events.find(event=>event.type==="dashboard").output;
+ assert.equal(output.kind,"report");assert.deepEqual(output.content.charts[0].series[0].values,[0,10]);
+ assert.equal(output.context.query,"Show the distribution of these figures: A=0 B=10.");
+ assert.equal(events.at(-1).type,"done");assert.equal(f.state.calls.length,1);assert.equal(f.state.usage.length,1);
  }finally{f.cleanup();}
 });
 
@@ -109,12 +109,12 @@ test("registered website facts reach the first request and unverified menus are 
  assert.equal(f.state.usage.length,1);
  }finally{f.cleanup();}
 });
-test("unreadable website produces an honest data-needed notice without paid inference",async()=>{
+test("unreadable website remains visible to the planner and cannot produce an invented website preview",async()=>{
  const f=await fixture({retrieval:{enabled:true,target:"alpha",website:{available:false,message:"Website is unavailable"},context:{}}});
  try{
  const response=await f.route.POST(request({messages:[{role:"user",content:"Redesign Alpha website header"}],widgetType:"html"}));
  const events=(await response.text()).trim().split("\n").map(JSON.parse);
- assert.equal(events[0].output.needsData,true);assert.equal(f.state.calls.length,0);assert.equal(f.state.usage.length,0);
+ assert.equal(events.find(event=>event.type==="dashboard").output.needsData,true);assert.equal(f.state.calls.length,1);assert.equal(f.state.usage.length,1);
  }finally{f.cleanup();}
 });
 test("read-tool continuation uses returned facts, withholds speculation and records each model call once",async()=>{
@@ -135,174 +135,138 @@ test("read-tool continuation uses returned facts, withholds speculation and reco
  assert.notEqual(f.state.usage[0][2].requestId,f.state.usage[1][2].requestId);
  }finally{f.cleanup();}
 });
-test(
-  "final model round retains visualization but disables further source reads",
-  async () => {
-    const reads = [];
+const makeTurn = (...items) => [{type:"response.completed",response:{output:items,usage:{input_tokens:20,output_tokens:10}}}];
+const makeRead = (id, operation="profile", offset=0) => ({id,call_id:id,type:"function_call",name:"read_portal_client",arguments:JSON.stringify({operation,clientSlug:"alpha",offset})});
+const makeVisual = (id="visual",payload=value) => ({id,call_id:id,type:"function_call",name:ADMIN_VISUAL_TOOL,arguments:JSON.stringify(payload)});
 
-    const makeRead = (id, operation) => ({
-      id,
-      call_id: id,
-      type: "function_call",
-      name: "read_portal_client",
-      arguments: JSON.stringify({
-        operation,
-        clientSlug: "alpha",
-        offset: 0,
-      }),
-    });
+test("source orchestration allows several distinct reads and reserves a final visualization round",async()=>{
+ const reads=[];
+ const turns=Array.from({length:5},(_,i)=>makeTurn(makeRead("read-"+i,"tasks",i*8)));
+ turns.push(makeTurn(makeVisual()));
+ const f=await fixture({retrieval:{enabled:true,read:async command=>{reads.push(command);return {available:true,items:[],hasMore:true,nextOffset:command.offset+8};}},turns});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Review Alpha's recent work and make a report."}]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(f.state.calls.length,6);assert.equal(reads.length,5);assert.equal(f.state.usage.length,6);
+ assert.ok(!f.state.calls[5].tools.some(tool=>tool.name==="read_portal_client"));
+ assert.ok(f.state.calls[5].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));
+ const generated=events.find(event=>event.type==="dashboard").output;
+ assert.equal(generated.context.sourceReads.length,5);assert.equal(generated.context.sourceReads[4].offset,32);
+ assert.equal(events.at(-1).type,"done");
+ }finally{f.cleanup();}
+});
 
-    const firstRead = makeRead(
-      "fixture-read-1",
-      "profile"
-    );
+test("duplicate source commands under distinct call IDs receive all results and finalize without rereading",async()=>{
+ const reads=[];
+ const f=await fixture({retrieval:{enabled:true,read:async command=>{reads.push(command);return {available:true,name:"Alpha"};}},turns:[
+  makeTurn(makeRead("first"),makeRead("second")),makeTurn(makeRead("third")),makeTurn(makeVisual()),
+ ]});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Summarize Alpha."}]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(reads.length,1);assert.equal(f.state.calls.length,3);
+ const returned=f.state.calls[1].input.filter(item=>item.type==="function_call_output").map(item=>item.call_id);
+ assert.deepEqual(returned,["first","second"]);
+ assert.ok(f.state.calls[2].input.some(item=>item.type==="function_call_output"&&item.call_id==="third"));
+ assert.ok(!f.state.calls[2].tools.some(tool=>tool.name==="read_portal_client"));assert.equal(events.at(-1).type,"done");
+ }finally{f.cleanup();}
+});
 
-    const secondRead = makeRead(
-      "fixture-read-2",
-      "tasks"
-    );
+test("a simultaneous source read and preview defers publication until evidence is returned",async()=>{
+ const f=await fixture({retrieval:{enabled:true,read:async()=>({available:true,name:"Verified Alpha"})},turns:[
+  makeTurn(makeRead("read"),makeVisual("premature")),makeTurn(makeVisual("verified")),
+ ]});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Make an Alpha report."}]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(events.filter(event=>event.type==="dashboard").length,1);
+ assert.deepEqual(f.state.calls[1].input.filter(item=>item.type==="function_call_output").map(item=>item.call_id),["read","premature"]);
+ assert.equal(events.at(-1).type,"done");
+ }finally{f.cleanup();}
+});
 
-    const finalVisual = {
-      id: "fixture-final-chart",
-      call_id: "fixture-final-chart",
-      type: "function_call",
-      name: ADMIN_VISUAL_TOOL,
-      arguments: JSON.stringify(value),
-    };
+test("sample follow-ups reach the planner with prior context and no forced live source read",async()=>{
+ const events=[{type:"response.output_text.delta",delta:"The supplied sample has no names. I can add them if you supply that mapping."},{type:"response.completed",response:{usage:{input_tokens:25,output_tokens:15}}}];
+ const f=await fixture({events});
+ try{
+ const messages=[{role:"user",content:"Draw my Monday 8 hour sample."},{role:"assistant",content:'Saved widget in this conversation: {"title":"Weekly sample chart","context":{"query":"Monday 8 hour sample"}}'},{role:"user",content:"Include who used those hours in the report"}];
+ const response=await f.route.POST(request({messages}));const text=await response.text();
+ assert.match(text,/supplied sample has no names/);assert.equal(f.state.calls.length,1);
+ assert.ok(f.state.calls[0].input.some(item=>item.role==="user"&&item.content===messages.at(-1).content));
+ assert.match(f.state.calls[0].instructions,/real people cannot be inferred/);
+ assert.doesNotMatch(text,/specify Hubstaff|provide the reporting date range/);
+ }finally{f.cleanup();}
+});
 
-    const makeTurn = item => [
-      {
-        type: "response.completed",
-        response: {
-          output: [item],
-          usage: {
-            input_tokens: 20,
-            output_tokens: 10,
-          },
-        },
-      },
-    ];
+test("automatic HTML requests can render without an explicit widget",async()=>{
+ const html={kind:"html",status:"ready",title:"Sample layout",html:"<main><h1>Sample layout</h1></main>"};
+ const f=await fixture({turns:[makeTurn(makeVisual("automatic-html",html))]});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Create a simple layout for my fictional shop."}]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(events.find(event=>event.type==="dashboard").output.kind,"html");assert.equal(events.at(-1).type,"done");
+ }finally{f.cleanup();}
+});
 
-    const f = await fixture({
-      retrieval: {
-        enabled: true,
-        target: "alpha",
-        website: null,
-        context: null,
+test("saved output revisions read the supplied original without a client source call",async()=>{
+ const saved=parseAdminVisual(makeVisual());
+ const read={id:"saved-read",call_id:"saved-read",type:"function_call",name:"read_saved_output",arguments:JSON.stringify({operation:"read",query:saved.id,offset:0})};
+ let portalReads=0;
+ const f=await fixture({retrieval:{enabled:true,read:async()=>{portalReads++;return {available:false};}},turns:[makeTurn(read),makeTurn(makeVisual())]});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Use a different color for that saved chart."}],savedOutputs:[saved]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(events.at(-1).type,"done");assert.equal(portalReads,0);
+ const result=f.state.calls[1].input.find(item=>item.type==="function_call_output"&&item.call_id==="saved-read");
+ assert.equal(JSON.parse(result.output).id,saved.id);
+ assert.match(JSON.parse(result.output).content,/Fixture distribution|Fixture only/);
+ assert.deepEqual(events.find(event=>event.type==="dashboard").output.context.sourceReads,[]);
+ }finally{f.cleanup();}
+});
 
-        read: async command => {
-          reads.push(command);
+test("invalid saved output input is rejected before a paid request",async()=>{
+ const f=await fixture();
+ try{const response=await f.route.POST(request({messages:[{role:"user",content:"Revise this."}],savedOutputs:[{}]}));
+ assert.equal(response.status,400);assert.equal(f.state.calls.length,0);
+ }finally{f.cleanup();}
+});
 
-          return {
-            available: true,
-            clientSlug: "alpha",
-          };
-        },
-      },
+test("the read deadline stops later calls in a batch and preserves a synthesis turn",async t=>{
+ t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-02T00:00:00Z")});
+ let reads=0;
+ const f=await fixture({retrieval:{enabled:true,read:async()=>{reads++;t.mock.timers.tick(36000);return {available:true,name:"Alpha"};}},turns:[
+  makeTurn(makeRead("read-before-deadline"),makeRead("read-after-deadline","tasks")),makeTurn(makeVisual()),
+ ]});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Review Alpha's work."}]}));
+ const events=(await response.text()).trim().split("\n").map(JSON.parse);
+ assert.equal(reads,1);assert.equal(f.state.calls.length,2);
+ const result=f.state.calls[1].input.find(item=>item.type==="function_call_output"&&item.call_id==="read-after-deadline");
+ assert.equal(JSON.parse(result.output).available,false);
+ assert.ok(!f.state.calls[1].tools.some(tool=>tool.name==="read_portal_client"));assert.equal(events.at(-1).type,"done");
+ }finally{f.cleanup();t.mock.timers.reset();}
+});
 
-      turns: [
-        makeTurn(firstRead),
-        makeTurn(secondRead),
-        makeTurn(finalVisual),
-      ],
-    });
+test("a current named client overrides the UI default before exposing instructions and hosted file search",async()=>{
+ const f=await fixture({retrieval:{enabled:true,target:"beta",context:{mentionedClients:["beta"]},read:async()=>({available:true})}});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Review Beta's connected files."}],clientSlug:"alpha"}));
+ await response.text();
+ assert.deepEqual(f.state.calls[0].tools.find(tool=>tool.type==="file_search").vector_store_ids,["vs_beta"]);
+ assert.match(f.state.calls[0].instructions,/Approved behavior for beta/);
+ assert.doesNotMatch(f.state.calls[0].instructions,/Approved behavior for alpha/);
+ assert.equal(f.state.usage[0][2].clientId,"2");
+ }finally{f.cleanup();}
+});
 
-    try {
-      const response = await f.route.POST(
-        request({
-          messages: [
-            {
-              role: "user",
-              content:
-                "@Pie chart Show verified project information",
-            },
-          ],
-          clientSlug: "alpha",
-          widgetType: "pie",
-        })
-      );
-
-      const events = (
-        await response.text()
-      )
-        .trim()
-        .split("\n")
-        .map(JSON.parse);
-
-      assert.equal(f.state.calls.length, 3);
-      assert.equal(reads.length, 2);
-
-      const finalTools =
-        f.state.calls[2].tools || [];
-
-      assert.ok(
-        !finalTools.some(
-          tool => tool.name === "read_portal_client"
-        )
-      );
-
-      assert.ok(
-        finalTools.some(
-          tool => tool.name === ADMIN_VISUAL_TOOL
-        )
-      );
-
-      assert.ok(
-        events.some(
-          event => event.type === "dashboard"
-        )
-      );
-
-      assert.equal(events.at(-1).type, "done");
-
-    } finally {
-      f.cleanup();
-    }
-  }
-);
-
-
-test(
-  "sample report follow-ups do not invent real contributors",
-  async () => {
-    const f = await fixture();
-
-    try {
-      const response = await f.route.POST(
-        request({
-          messages: [
-            {
-              role: "user",
-              content:
-                "@Line chart Use sample data: Monday 8 hours.",
-            },
-            {
-              role: "assistant",
-              content:
-                "Your report is ready to view.\n" +
-                "Saved widget in this conversation: " +
-                '{"title":"Weekly sample chart"}',
-            },
-            {
-              role: "user",
-              content:
-                "Include who used those hours in the report",
-            },
-          ],
-        })
-      );
-
-      const text = await response.text();
-
-      assert.match(text, /sample data/i);
-
-      assert.equal(
-        f.state.calls.length,
-        0
-      );
-
-    } finally {
-      f.cleanup();
-    }
-  }
-);
+test("intentional client comparisons do not expose one client's implicit vector store or instructions",async()=>{
+ const f=await fixture({retrieval:{enabled:true,target:"",context:{ambiguous:true,mentionedClients:["alpha","beta"]},read:async()=>({available:true})}});
+ try{
+ const response=await f.route.POST(request({messages:[{role:"user",content:"Compare Alpha and Beta."}],clientSlug:"alpha"}));
+ await response.text();
+ assert.ok(!f.state.calls[0].tools.some(tool=>tool.type==="file_search"));
+ assert.doesNotMatch(f.state.calls[0].instructions,/Approved behavior for alpha/);
+ assert.match(f.state.calls[0].instructions,/intentional comparison/);
+ assert.equal(f.state.usage[0][2].clientId,null);
+ }finally{f.cleanup();}
+});

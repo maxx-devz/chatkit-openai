@@ -1,4 +1,5 @@
 """On-demand, authenticated project reads. No credentials or caller-selected URLs reach the model."""
+import asyncio
 import hashlib
 import hmac
 import json
@@ -10,12 +11,18 @@ from urllib.parse import urlsplit
 import httpx2 as httpx
 from agents import function_tool
 
+MAX_PROJECT_READS = 10
+
 GUIDANCE = (
     "ON-DEMAND HUBSTAFF READS: You can retrieve project facts beyond the current snapshot. "
     "For arbitrary project task questions use search_project_tasks and indexed comments first, then read_hubstaff_task "
     "for the verified task's current details, comments and attachment metadata. Client portal documents use the separate "
     "client-library tools; do not confuse them with Hubstaff attachments. "
     "For historical hours or dated reports call read_hubstaff_time with explicit YYYY-MM-DD dates. "
+    "Choose those dates from the user's normal wording and the conversation; the user does not need "
+    "to type API date syntax. Set include_people=true when the answer needs who tracked the hours. "
+    "Returned byPerson values identify verified trackers, not task assignees or who completed a task. "
+    "Use the server's totals; do not add a repeated whole-range total once per page. "
     "Use detail=daily for totals and charts, detail=blocks when asked what time work was recorded. "
     "Daily dates and block date fields use Hubstaff organization calendar dates; clock timestamps/displayDate use the reported portal timezone and may fall on another day. Never relabel a Hubstaff daily date as Manila/local without evidence. "
     "An eight-hour total does not establish a continuous 8 AM-5 PM shift. Blocks are ten-minute windows; "
@@ -54,10 +61,23 @@ def bridge_origin(context):
 async def read_project(context, operation, **arguments):
     if not eligible(context):
         return {"available": False, "message": "Project reads are available only in authenticated Work questions."}
+    if (operation not in {"overview", "task", "daily_time", "time_blocks", "budget_history"}
+            or set(arguments) - {"start", "stop", "taskId", "offset", "includePeople"}):
+        return {"available": False, "message": "Use a supported project read and its documented filters."}
+    key = json.dumps({"operation": operation, **arguments}, sort_keys=True, separators=(",", ":"))
+    cache = getattr(context, "hubstaff_read_cache", None)
+    if cache is None:
+        context.hubstaff_read_cache = cache = {}
+    if key in cache:
+        return cache[key]
+    remaining = getattr(context, "source_read_deadline", time.monotonic() + 60) - time.monotonic()
+    if remaining <= 0:
+        return {"available": False, "message": "The source-reading phase has finished. Complete the answer from verified evidence already retrieved."}
     calls = getattr(context, "hubstaff_read_calls", 0)
-    if calls >= 6:
-        return {"available": False, "message": "The project-read limit for this reply was reached. Summarize verified data or narrow the next request."}
+    if calls >= MAX_PROJECT_READS:
+        return {"available": False, "message": "Finish this reply with the project evidence already retrieved and identify any remaining coverage gap."}
     context.hubstaff_read_calls = calls + 1
+    cache[key] = {"available": False, "message": "The requested project read could not finish. Use other verified evidence and explain this particular source gap."}
     try:
         origin = bridge_origin(context)
         secret = os.getenv("CHATKIT_BACKEND_SECRET", "")
@@ -70,18 +90,22 @@ async def read_project(context, operation, **arguments):
         timestamp = str(int(time.time()))
         signature = hmac.new(secret.encode(), b"aoc-hubstaff-read-v1\n" + timestamp.encode() + b"\n" + body,
                              hashlib.sha256).hexdigest()
-        async with httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5), follow_redirects=False, trust_env=False) as client:
+        async with asyncio.timeout(min(30, remaining)), httpx.AsyncClient(
+                timeout=httpx.Timeout(min(30, remaining), connect=min(5, remaining)),
+                follow_redirects=False, trust_env=False) as client:
             response = await client.post(origin + "/api/chatkit/hubstaff/read", content=body,
                 headers={"Content-Type": "application/json", "x-aoc-tool-timestamp": timestamp,
                          "x-aoc-tool-signature": signature})
         if response.status_code not in (200, 400, 403) or len(response.content) > 180000:
-            return {"available": False, "message": "The requested project read could not finish. Try a shorter date range or retry."}
+            return cache[key]
         result = response.json()
         if not isinstance(result, dict):
             raise ValueError("Invalid project report")
+        cache[key] = result
         return result
-    except (ValueError, httpx.HTTPError):
-        return {"available": False, "message": "The read-only project connection could not be used. Ask an administrator to check the portal/backend connection; do not assume zero hours or no tasks."}
+    except (ValueError, TimeoutError, httpx.HTTPError):
+        cache[key] = {"available": False, "message": "The read-only project connection could not be used. Ask an administrator to check the portal/backend connection; do not assume zero hours or no tasks."}
+        return cache[key]
 
 def project_read_tools(context):
     if not eligible(context):
@@ -89,10 +113,11 @@ def project_read_tools(context):
 
     @function_tool
     async def read_hubstaff_time(start_date: str, end_date: str, detail: Literal["daily", "blocks"] = "daily",
-                                task_id: str = "", offset: int = 0) -> dict:
-        """Read this client's assigned project time for inclusive YYYY-MM-DD dates. daily returns chronological tracked hours (up to 366 days, 3-year retention). blocks returns actual ten-minute activity windows (up to 31 days, 6-month retention), not continuous shifts or exact stop times. Optional task_id is a Hubstaff Tasks card ID, never another project. Follow nextOffset/partial; daily dollars are not supplied."""
+                                task_id: str = "", offset: int = 0, include_people: bool = False) -> dict:
+        """Read this client's assigned project time for inclusive YYYY-MM-DD dates inferred from the request. daily returns chronological tracked hours (up to 366 days, 3-year retention); set include_people for verified trackers and their totals. blocks returns actual ten-minute activity windows (up to 31 days, 6-month retention), not continuous shifts or exact stop times. Optional task_id is a Hubstaff Tasks card ID, never another project. Follow nextOffset/partial. Server totals/byPerson already cover the fetched range, so never add them once per page; daily dollars are not supplied."""
         return await read_project(context, "daily_time" if detail == "daily" else "time_blocks",
-                                  start=start_date, stop=end_date, taskId=task_id, offset=offset)
+                                  start=start_date, stop=end_date, taskId=task_id, offset=offset,
+                                  **({"includePeople": include_people} if detail == "daily" else {}))
 
     @function_tool
     async def read_hubstaff_budget_history(start_date: str, end_date: str, offset: int = 0) -> dict:

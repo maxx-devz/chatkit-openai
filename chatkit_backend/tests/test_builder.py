@@ -58,7 +58,7 @@ class BuilderTests(unittest.TestCase):
         self.assertIn("Approved client instructions", agent.instructions)
         self.assertNotIn("Private client facts", agent.instructions)
 
-    def test_hubstaff_question_only_advertises_needed_tools(self):
+    def test_work_question_keeps_approved_tools_for_model_selection(self):
         config = AssistantConfig(documents=True, vectorStoreId="vs_client").model_dump()
         context = SimpleNamespace(config=config, instructions="Global", client={"display_name": "Test"},
                                   client_id="1", preview=False,
@@ -66,11 +66,14 @@ class BuilderTests(unittest.TestCase):
                                   response_route="hubstaff", response_query="What tasks are in progress?")
         with patch("assistant.supports_openai_hosted_tools", return_value=True):
             agent = make_agent(context)
-        self.assertEqual([tool.name for tool in agent.tools], ["get_hubstaff_project_status"])
+        self.assertTrue({"get_hubstaff_project_status", "create_document", "search_client_library", "file_search"}
+                        <= {tool.name for tool in agent.tools})
+        available = {tool.name for tool in agent.tools}
         context.response_query = "Compare my Hubstaff tasks with last year's saved report"
         with patch("assistant.supports_openai_hosted_tools", return_value=True):
             agent = make_agent(context)
         self.assertIn("search_client_library", [tool.name for tool in agent.tools])
+        self.assertEqual({tool.name for tool in agent.tools}, available)
         self.assertTrue(any(getattr(tool, "vector_store_ids", None) == ["vs_client"]
                             for tool in agent.tools))
 
