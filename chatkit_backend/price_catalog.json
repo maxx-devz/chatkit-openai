@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-01-luna-review-v4",
+  "version": "2026-12-02-combined-v5",
   "verifiedAt": "2026-10-28",
   "reviewAfter": "2026-11-27",
   "source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
@@ -17,6 +17,16 @@
       "verifiedAt": "2026-12-01",
       "reviewAfter": "2026-12-31",
       "source": "https://developers.openai.com/api/docs/guides/decisions"
+    }
+  },
+  "hostedTools": {
+    "openai_web_search": {
+      "searchUsdPerCall": "0.01",
+      "source": "https://developers.openai.com/api/docs/pricing#tools",
+      "actionSource": "https://developers.openai.com/api/docs/guides/tools-web-search#output-and-citations",
+      "verifiedAt": "2026-11-27",
+      "effectiveFrom": "2026-11-27",
+      "reviewAfter": "2026-12-27"
     }
   },
   "models": {

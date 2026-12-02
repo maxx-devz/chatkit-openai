@@ -7,6 +7,8 @@ export const PORTAL_CONFIG = {
   // Fixed example: "680px"
   // Fit-screen example: "calc(100dvh - 220px)"
   assistantPanel: {
+    // "native" displays the streamed reply in ChatKit. Use "flying_plane" for the animation.
+    waitingType: "native",
     height: "680px",
     minHeight: "540px",
   },

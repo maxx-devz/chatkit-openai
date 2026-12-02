@@ -17,6 +17,8 @@ class RequestSafeguardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await load_client(db,envelope),client)
         query,params=db.execute.call_args.args
         self.assertEqual(params,("1","2"))
+        self.assertIn("member.is_active=TRUE",query)
+        self.assertNotIn("client_viewer",query)
         self.assertIn("client.portal_enabled=TRUE",query)
         self.assertIn("client.ai_enabled=TRUE",query)
         self.assertEqual(GENERATE,{"threads.create","threads.add_user_message","threads.retry_after_item"})

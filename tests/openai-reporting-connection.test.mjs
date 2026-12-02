@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {chatKeyFingerprint,reportingBindingMatches} from '../lib/openai-reporting-pair.js';
-async function harness({row=null,changed=false}={}){
+async function harness({row=null,changed=false,results={}}={}){
  let reads=0;const requests=[],envLoads=[];
  const state={row};
- const mocks={providerState:async()=>{reads++;return {rows:state.row?[reads>1&&changed?{...state.row,encrypted_key:'rotated'}:state.row]:[]};},getRuntimeProvider:async()=>({apiKey:'sk-synthetic-chat'}),unsealReportingKey:()=> 'sk-synthetic-report',reportingBindingMatches,createOrganizationUsageReporter:({env={}}={})=>async month=>{const config={...env};if(!config.OPENAI_ADMIN_KEY){envLoads.push(config);return {period:month,configured:false};}requests.push(config);return {period:month,configured:true,usage:{status:'ready'},costs:{status:'ready'}};}};
+ const mocks={providerState:async()=>{reads++;return {rows:state.row?[reads>1&&changed?{...state.row,encrypted_key:'rotated'}:state.row]:[]};},getRuntimeProvider:async()=>({apiKey:'sk-synthetic-chat'}),unsealReportingKey:()=> 'sk-synthetic-report',reportingBindingMatches,createOrganizationUsageReporter:({env={}}={})=>async month=>{const config={...env};if(!config.OPENAI_ADMIN_KEY){envLoads.push(config);return {period:month,configured:false};}requests.push(config);return {period:month,configured:true,usage:{status:'ready'},costs:{status:'ready'},...results};}};
  const slot=randomUUID();globalThis[slot]=mocks;
  try{const source=await readFile(new URL('../lib/openai-organization-usage-server.js',import.meta.url),'utf8');const code=`const {${Object.keys(mocks).join(',')}}=globalThis[${JSON.stringify(slot)}];\n`+source.replace(/^import .*;\r?\n/gm,'');return {api:await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64')),requests,envLoads};}finally{delete globalThis[slot];}
 }
@@ -22,4 +22,29 @@ test('rotating a connection during a report prevents delivery of the old project
 });
 test('environment-only configuration remains explicitly labeled before a DB chat connection exists',async()=>{
  const h=await harness();assert.equal((await h.api.loadOpenAIOrganizationUsage('2026-11')).connectionSource,'environment');
+});
+
+
+test('matching chat project and project-filtered provider rows establish project scope without organization metadata', async () => {
+ const saved = row();
+ Object.assign(saved.reporting_binding, { scope: 'project', chatProjectId: 'proj_A', organizationMatch: 'not_supplied' });
+ const results = { scope: { kind: 'projects', projectIds: ['proj_A'] }, usage: { status: 'ready', rows: [{ projectId: 'proj_A' }] } };
+ const confirmed = await harness({ row: saved, results });
+ const report = await confirmed.api.loadOpenAIOrganizationUsage('2026-11');
+ assert.equal(report.projectMatch, true);
+ assert.equal(report.organizationMatch, 'not_supplied');
+
+ for (const update of [
+   { scope: { kind: 'organization', projectIds: [] } },
+   { usage: { status: 'ready', rows: [{ projectId: 'proj_B' }] } },
+   { usage: { status: 'ready', rows: [] } },
+ ]) {
+   const unconfirmed = await harness({ row: saved, results: { ...results, ...update } });
+   assert.equal((await unconfirmed.api.loadOpenAIOrganizationUsage('2026-11')).projectMatch, false);
+ }
+ const noChatEvidence = await harness({
+   row: { ...saved, reporting_binding: { ...saved.reporting_binding, chatProjectId: null } },
+   results,
+ });
+ assert.equal((await noChatEvidence.api.loadOpenAIOrganizationUsage('2026-11')).projectMatch, false);
 });

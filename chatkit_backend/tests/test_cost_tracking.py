@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cost_tracking import CATALOG, money, observation, record_run_costs
+from cost_tracking import CATALOG, hosted_tool_observation, money, observation, record_run_costs
 
 
 def tokens(inputs=1000, outputs=500, cached=200, writes=100):
@@ -87,6 +87,23 @@ class PriceTests(unittest.TestCase):
         self.assertEqual(observation("openai", "gpt-6-luna", tokens(), api="decisions",
                                      today=date(2027, 1, 1))["reason"], "pricing_review_required")
 
+    def test_web_search_price_requires_verified_provider_action_status_and_date(self):
+        tool = SimpleNamespace(type="web_search_call", status="completed", id="ws_demo",
+                               action=SimpleNamespace(type="search", query="private query"))
+        for day, expected in [(date(2026, 11, 26), None), (date(2026, 11, 27), Decimal("0.01")),
+                              (date(2026, 12, 28), None)]:
+            row = hosted_tool_observation("openai", "gpt-6-luna", tool, day)
+            self.assertEqual(row["amount"], expected)
+            self.assertNotIn("private query", str(row))
+        day = date(2026, 11, 27)
+        self.assertIsNone(hosted_tool_observation("openrouter", "vendor", tool, day)["amount"])
+        for status in ("failed", "incomplete", "searching"):
+            tool.status = status
+            self.assertIsNone(hosted_tool_observation("openai", "gpt-6-luna", tool, day)["amount"])
+        tool.status = "completed"
+        tool.action = None
+        self.assertIsNone(hosted_tool_observation("openai", "gpt-6-luna", tool, day)["amount"])
+
     def test_money_rejects_nonfinite_negative_and_out_of_range_values(self):
         for value in [True, "NaN", "Infinity", "-0.01", 1000000000, None]:
             self.assertIsNone(money(value))
@@ -117,12 +134,12 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
         return SimpleNamespace(db=FakeDatabase(), client_id="7", ai_model="gpt-6-luna", preview=False,
                                ai_provider=SimpleNamespace(name="openai"), cost_events=[], **kwargs)
 
-    async def record(self, context, responses=None, requests=None, status="succeeded"):
+    async def record(self, context, responses=None, requests=None, status="succeeded", started_at=None):
         responses = responses if responses is not None else [SimpleNamespace(raw_usage=tokens(), output=[])]
         run = SimpleNamespace(raw_responses=responses, context_wrapper=SimpleNamespace(usage=SimpleNamespace(requests=requests if requests is not None else len(responses))))
         with patch.dict(CATALOG, {"reviewAfter": "2099-01-01"}):
             await record_run_costs(context, run, request_id="00000000-0000-0000-0000-000000000007",
-                                   started_at=datetime.now(timezone.utc), status=status)
+                                   started_at=started_at or datetime.now(timezone.utc), status=status)
 
     async def test_connection_identity_is_recorded_without_credentials_and_missing_metadata_stays_missing(self):
         context = self.context()
@@ -178,6 +195,20 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
         context = self.context()
         await self.record(context, requests=2)
         self.assertEqual(len(context.db.rows), 2)
+
+    async def test_completed_web_search_does_not_leave_an_unknown_row(self):
+        context = self.context()
+        output = [SimpleNamespace(type="web_search_call", id="ws_" + action, status="completed",
+                                  action=SimpleNamespace(type=action, url="https://private.example"))
+                  for action in ("search", "open_page", "find_in_page")]
+        started = datetime(2026, 11, 27, tzinfo=timezone.utc)
+        await self.record(context, [SimpleNamespace(raw_usage=tokens(), output=output)], started_at=started)
+        await self.record(context, [SimpleNamespace(raw_usage=tokens(), output=output)], started_at=started)
+        rows = list(context.db.rows.values())
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(row[7] == "estimated" for row in rows))
+        self.assertEqual(sum(row[8] for row in rows), Decimal("0.010334500000"))
+        self.assertNotIn("private.example", repr(context.db.queries))
 
     async def test_hosted_tools_images_and_indexing_are_flagged_unpriced(self):
         context = self.context()

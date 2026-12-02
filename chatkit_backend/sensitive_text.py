@@ -43,6 +43,53 @@ def redact_sensitive_text(value, known_secrets=()):
     return re.sub(r"(?<![A-Za-z0-9_/-])(?=[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_/-]))(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_/-])", "[token redacted]", text)
 
 
+# These constructs may still be redacted when later deltas arrive. Keep them
+# and the remaining text for the complete-message check.
+STREAM_SENSITIVE_START = re.compile(
+    r"[\[(]|-----BEGIN|://"
+    r"|\b(?:Authorization|Proxy-Authorization|Cookie|Set-Cookie|Bearer|Basic"
+    r"|user[ _-]?name|login|password|passwd|passcode|pwd|api[ _-]?(?:key|token)"
+    r"|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|token|secret|credentials?)\b"
+    r"|\b[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY|DATABASE_URL)[A-Z0-9_]*\b",
+    re.I,
+)
+
+
+def stream_sensitive_start(context, secrets):
+    # Exact credential matches and private titles can span multiple words or
+    # lines. Treat their first word as the start of an uncertain section.
+    fragments = [value.split()[0] for value in secrets
+                 if isinstance(value, str) and len(value) >= 8 and value.split()]
+    if not getattr(context, "preview", False):
+        for reference in getattr(context, "source_references", ()) or ():
+            name = reference.get("name") if isinstance(reference, dict) else None
+            if isinstance(name, str) and len(name.strip()) >= 6 and name.split():
+                fragments.append(name.split()[0])
+    alternatives = [STREAM_SENSITIVE_START.pattern]
+    alternatives.extend(re.escape(unicodedata.normalize("NFKC", part)) for part in set(fragments))
+    return re.compile("|".join(alternatives), re.I)
+
+
+def sanitize_reply_text(text, context, secrets):
+    safe = redact_sensitive_text(text, secrets)
+    if not getattr(context, "preview", False):
+        safe = redact_source_details(safe, getattr(context, "source_references", ()))
+    return safe
+
+
+def stream_reply_prefix(text, context, secrets, sensitive_start):
+    normalized = re.sub(r"[\u200b-\u200d\ufeff]", "", unicodedata.normalize("NFKC", text))
+    match = sensitive_start.search(normalized)
+    # Require whitespace already observed on the wire. The trailing word or
+    # URL may currently be just the beginning of a credential.
+    last_separator = max((index for index, char in enumerate(normalized[:match.start() if match else None])
+                          if char.isspace()), default=-1)
+    if last_separator < 0:
+        return ""
+    prefix = normalized[:last_separator].strip()
+    return prefix if sanitize_reply_text(prefix, context, secrets) == prefix else ""
+
+
 def sanitize_assistant_item(item, context=None):
     if getattr(item, "type", None) == "workflow" and item.workflow.type == "reasoning":
         return item.model_copy(update={"workflow": item.workflow.model_copy(update={"tasks": []})})
@@ -50,8 +97,6 @@ def sanitize_assistant_item(item, context=None):
         return item
     from chatkit.types import AssistantMessageContent
     # Inspect the whole message, including values split across content parts.
-    text = redact_sensitive_text("\n".join(part.text for part in item.content), environment_secrets(context))
-    if not getattr(context, "preview", False):
-        text = redact_source_details(text, getattr(context, "source_references", ()))
+    text = sanitize_reply_text("\n".join(part.text for part in item.content), context, environment_secrets(context))
     # Provider annotations may contain credential-bearing URLs; plain text keeps safe task links.
     return item.model_copy(update={"content": [AssistantMessageContent(text=text)]})

@@ -49,7 +49,7 @@ test("workflow markers arrive before the backend while ChatKit bytes remain unch
     if (chunk.done) break;
     remaining.push(new TextDecoder().decode(chunk.value));
   }
-  assert.equal(remaining.join(""), `${workflowMarker("backend")}${workflowMarker("stream")}data: {"type":"thread.item.done","item":{"type":"assistant_message"}}\n\n`);
+  assert.equal(remaining.join(""), `${workflowMarker("backend")}data: {"type":"thread.item.done","item":{"type":"assistant_message"}}\n\n`);
 });
 
 test("client observes markers split across chunks without changing the SSE reply", async () => {
@@ -67,20 +67,45 @@ test("client observes markers split across chunks without changing the SSE reply
   assert.deepEqual(stages, ["access", "backend"]);
 });
 
-test("reply stage waits for an actual assistant event, not thread metadata", async () => {
-  const response = streamWithWorkflow(async (send) => {
-    send("ready");
-    return new Response(new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode('data: {"type":"thread.created"}\n\n'));
-        controller.enqueue(encoder.encode('data: {"type":"thread.item.updated","update":{"type":"assistant_message.content_part.text_delta"}}\n\n'));
-        controller.close();
-      },
-    }), { headers: { "Content-Type": "text/event-stream" } });
-  });
-  const wire = await response.text();
-  assert.ok(wire.indexOf('"thread.created"') < wire.indexOf(workflowMarker("stream")));
-  assert.ok(wire.indexOf(workflowMarker("stream")) < wire.indexOf('"assistant_message.content_part.text_delta"'));
+test("waiting ends on visible output, not metadata, reasoning, or empty placeholders", async () => {
+  const event = (type, data) => "data: " + JSON.stringify({ type, ...data }) + "\r\n\r\n";
+  const prelude = workflowMarker("ready")
+    + workflowMarker("stream")
+    + event("thread.created")
+    + event("thread.item.added", { item: { type: "workflow", workflow: { type: "reasoning" } } })
+    + event("thread.item.added", { item: { type: "assistant_message", content: [] } })
+    + event("thread.item.updated", { update: { type: "assistant_message.content_part.added", content: { text: "" } } })
+    + event("thread.item.updated", { update: { type: "assistant_message.content_part.text_delta", delta: " " } });
+  const output = event("thread.item.updated", { update: { type: "assistant_message.content_part.text_delta", delta: "Here is your reply." } });
+  const suffix = event("thread.item.done", { item: { type: "assistant_message", content: [{ text: "Here is your reply." }] } });
+  const parts = [prelude, output.slice(0, 47), output.slice(47, -3), output.slice(-3), suffix];
+  const response = streamWithWorkflow(async () => new Response(new ReadableStream({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(part));
+      controller.close();
+    },
+  }), { headers: { "Content-Type": "text/event-stream" } }));
+  const stages = [];
+  const reader = observeWorkflowStream(response, (stage) => stages.push(stage)).body.getReader();
+  const decoder = new TextDecoder();
+  let wire = "";
+  for (const part of [workflowMarker("access"), ...parts]) {
+    const { value } = await reader.read();
+    assert.equal(decoder.decode(value), part);
+    wire += part;
+    assert.deepEqual(stages, wire.endsWith(output) || wire.endsWith(suffix)
+      ? ["access", "ready", "stream"]
+      : wire.includes(prelude) ? ["access", "ready"] : ["access"]);
+  }
+  assert.equal((await reader.read()).done, true);
+});
+
+test("a visible generated widget can also finish waiting", async () => {
+  const wire = 'data: {"type":"thread.item.done","item":{"type":"widget","widget":{"type":"Card"}}}\n\n';
+  const stages = [];
+  const response = new Response(wire, { headers: { "Content-Type": "text/event-stream" } });
+  assert.equal(await observeWorkflowStream(response, (stage) => stages.push(stage)).text(), wire);
+  assert.deepEqual(stages, ["stream"]);
 });
 
 test("a failed backend becomes a ChatKit-compatible stream error", async () => {
@@ -131,4 +156,16 @@ test("oversized lines cannot forge error notifications; UI observers cannot corr
   const observed=observeWorkflowStream(response,()=>{},message=>{errors.push(message);throw Error('UI observer failed');});
   assert.equal(await observed.text(),parts.join(''));
   assert.deepEqual(errors,['Safe preparation failure']);
+});
+
+test("a late ChatKit error still reaches the portal after the first text delta", async () => {
+  const output = 'data: {"type":"thread.item.updated","update":{"type":"assistant_message.content_part.text_delta","delta":"A partial reply"}}\n\n';
+  const error = 'data: {"type":"error","message":"The assistant could not finish this reply.","allow_retry":true}\n\n';
+  const response = new Response(output + output + error, { headers: { "Content-Type": "text/event-stream" } });
+  const stages = [];
+  const errors = [];
+  const observed = observeWorkflowStream(response, (stage) => stages.push(stage), (message) => errors.push(message));
+  assert.equal(await observed.text(), output + output + error);
+  assert.deepEqual(stages, ["stream"]);
+  assert.deepEqual(errors, ["The assistant could not finish this reply."]);
 });

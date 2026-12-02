@@ -7,6 +7,7 @@ import styles from "./client-ai-workflow-card.module.css";
 
 const DETAILS = {
   sending: "Sending your request", access: "Checking workspace access", context: "Checking conversation context",
+  website: "Checking your approved website", documents: "Looking up your shared documents",
   hubstaff: "Reading relevant work data", backend: "Connecting to the AI service", ready: "The AI service is preparing a reply",
   stream: "Your reply is arriving", complete: "Response delivered",
 };

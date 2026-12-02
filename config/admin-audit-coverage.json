@@ -325,5 +325,32 @@
     "operation": "admin.openai_usage",
     "recording": "Read-only; no change-audit entries",
     "auditedMethods": []
+  },
+  {
+    "route": "/api/admin/assistant/context",
+    "methods": [
+      "GET"
+    ],
+    "operation": "admin.assistant_context",
+    "recording": "Read-only; no change-audit entries",
+    "auditedMethods": []
+  },
+  {
+    "route": "/api/admin/ai-usage/recent",
+    "methods": [
+      "GET"
+    ],
+    "operation": "admin.ai_usage.recent",
+    "recording": "Read-only; no change-audit entries",
+    "auditedMethods": []
+  },
+  {
+    "route": "/api/admin/company-holidays",
+    "methods": [
+      "GET"
+    ],
+    "operation": "admin.company_holidays",
+    "recording": "Read-only; no change-audit entries",
+    "auditedMethods": []
   }
 ]

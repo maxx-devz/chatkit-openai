@@ -11,4 +11,4 @@ async function handleGET(request){
   return Response.json(companyHolidayResponse(snapshot,"admin"),{status:snapshot.available?200:503,headers:{"Cache-Control":"private, no-store","Vary":"Cookie","X-Content-Type-Options":"nosniff"}});
  }catch(error){return adminErrorResponse(error);}
 }
-export const GET=withAdminAudit("admin.company-holidays",handleGET);
+export const GET=withAdminAudit("admin.company_holidays",handleGET);

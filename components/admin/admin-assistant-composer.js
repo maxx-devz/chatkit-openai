@@ -17,7 +17,7 @@ export function WidgetText({text}) {
   for(const mention of mentions){parts.push(text.slice(offset,mention.start));parts.push(<mark className={styles.mention} key={mention.start}>{mention.text}</mark>);offset=mention.end;}
   parts.push(text.slice(offset));return parts;
 }
-export default function AdminAssistantComposer({value,onChange,onSend,busy,provider}) {
+export default function AdminAssistantComposer({value,onChange,onSend,busy,disabled=false,provider}) {
   const [menu,setMenu]=useState(""),[query,setQuery]=useState(null),[active,setActive]=useState(0);
   const [files,setFiles]=useState([]),[error,setError]=useState("");
   const root=useRef(null),textarea=useRef(null),mirror=useRef(null),plus=useRef(null),fileInput=useRef(null),popup=useRef(null);
@@ -73,7 +73,7 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,provi
     setFiles(next);setError("");
   }
   function submit(event) {
-    event.preventDefault();if(busy||!value.trim())return;
+    event.preventDefault();if(busy||disabled||!value.trim())return;
     if(onSend(value,{attachments:files,widgetType:selected?.id||""})!==false){setFiles([]);setMenu("");setError("");}
   }
   return <form className={styles.composer} onSubmit={submit} onKeyDown={keyDown} ref={root} onBlur={event=>{
@@ -82,11 +82,11 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,provi
     <div className={styles.inputShell}>
       {files.length>0&&<ul className={styles.files} aria-label="Attached files">{files.map((file,index)=><li key={index}>
         <WidgetIcon name="upload"/><span title={file.name}>{file.name}</span><small>{Math.ceil(file.size/1024)} KB</small>
-        <button type="button" disabled={busy} onClick={()=>setFiles(current=>current.filter((_,i)=>i!==index))} aria-label={"Remove "+file.name}><WidgetIcon name="close"/></button>
+        <button type="button" disabled={busy||disabled} onClick={()=>setFiles(current=>current.filter((_,i)=>i!==index))} aria-label={"Remove "+file.name}><WidgetIcon name="close"/></button>
       </li>)}</ul>}
       <div className={styles.editor}>
           <div className={styles.mirror} ref={mirror} aria-hidden="true"><WidgetText text={value}/>{"\n"}</div>
-          <textarea ref={textarea} value={value} maxLength={12000} rows={2} disabled={busy}
+          <textarea ref={textarea} value={value} maxLength={12000} rows={2} disabled={busy||disabled}
             aria-label="Message AOC Admin Assistant" role="combobox" aria-autocomplete="list" aria-expanded={menu==="mentions"}
             aria-controls={popupId} aria-activedescendant={menu==="mentions"&&matches.length?popupId+"-"+active:undefined} aria-describedby={hintId}
             placeholder="Ask anything, or create something with @..." spellCheck={false}
@@ -96,13 +96,13 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,provi
         </div>
       <div className={styles.toolbar}>
         <div className={styles.tools}>
-          <button className={styles.plus} type="button" aria-label="Add files or widgets" title="Add files or widgets" aria-haspopup="menu" aria-expanded={menu==="root"} aria-controls={popupId} ref={plus} disabled={busy}
+          <button className={styles.plus} type="button" aria-label="Add files or widgets" title="Add files or widgets" aria-haspopup="menu" aria-expanded={menu==="root"} aria-controls={popupId} ref={plus} disabled={busy||disabled}
             onClick={()=>setMenu(menu==="root"?"":"root")}><WidgetIcon name="plus"/></button>
-          <button className={styles.widgetTrigger+" "+(selected?styles.selectedTool:"")} type="button" aria-label="Choose a dashboard widget" aria-haspopup="menu" aria-expanded={menu==="widgets"} aria-controls={popupId} disabled={busy}
+          <button className={styles.widgetTrigger+" "+(selected?styles.selectedTool:"")} type="button" aria-label="Choose a dashboard widget" aria-haspopup="menu" aria-expanded={menu==="widgets"} aria-controls={popupId} disabled={busy||disabled}
             onClick={()=>setMenu(menu==="widgets"?"":"widgets")}>{selected?<WidgetIcon name={selected.icon}/>:<span className={styles.widgetAt} aria-hidden="true">@</span>}<span>{selected?selected.label:"Widgets"}</span></button>
         </div>
         <div className={styles.sendTools}><span className={styles.keyboardHint} aria-hidden="true"><kbd>Enter ↵</kbd></span>
-          <button className={styles.send} type="submit" disabled={busy||!value.trim()} aria-label={busy?"Thinking...":"Ask assistant"} title={busy?"Thinking...":"Send message"} aria-busy={busy}>
+          <button className={styles.send} type="submit" disabled={busy||disabled||!value.trim()} aria-label={busy?"Thinking...":"Ask assistant"} title={busy?"Thinking...":"Send message"} aria-busy={busy}>
             {busy?<span className={styles.spinner} aria-hidden="true"/>:<WidgetIcon name="send"/>}
           </button>
         </div>
@@ -125,7 +125,7 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,provi
         </>}
       </div>}
     </div>
-    <input className={styles.fileInput} tabIndex={-1} aria-hidden="true" type="file" disabled={busy} multiple accept={accept} ref={fileInput} onChange={addFiles}/>
+    <input className={styles.fileInput} tabIndex={-1} aria-hidden="true" type="file" disabled={busy||disabled} multiple accept={accept} ref={fileInput} onChange={addFiles}/>
     {error&&<p className={styles.error} role="alert">{error}</p>}
   </form>;
 }

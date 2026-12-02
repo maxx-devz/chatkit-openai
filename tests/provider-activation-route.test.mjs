@@ -11,11 +11,11 @@ import { OpenRouterSetupError } from "../lib/openrouter-setup.js";
 
 // Exercise the actual route with isolated dependency bindings: no database,
 // credentials, provider network traffic, or experimental Node flags required.
-async function harness({ access = "available", blocked = false, authenticated = true, ready = true, paired = true, rejectPair = false, reportingReady = true, revoke = false } = {}) {
+async function harness({ access = "available", blocked = false, authenticated = true, ready = true, paired = true, rejectPair = false, reportingReady = true, revoke = false, activeProvider = "openai" } = {}) {
   const calls = { probes: 0, writes: [], catalogs: 0, pairing:[],auth:0 };
   let saved = false;
   const provider = { id: "openai", apiKey: "synthetic-private-key", model: "gpt-6-luna" };
-  const state = () => ({ ready, reportingReady, setupMessage: ready ? "" : "Missing migration", activeProvider: "openai",
+  const state = () => ({ ready, reportingReady, setupMessage: ready ? "" : "Missing migration", activeProvider,
     providers: [{ id: "openai", model: saved ? "gpt-6-luna" : "old-model", configured: true, reporting:{paired} }] });
   const mocks = {withAdminAudit:(_operation,handler)=>handler,noteAdminAuditError:()=>{},noteAdminAuditOutcome:()=>{},
     OpenRouterSetupError,OpenAIReportingError,
@@ -133,4 +133,50 @@ test('rejected pairs, unpaired saves, missing migration and mid-flight revocatio
  for(const options of [{rejectPair:true},{paired:false},{reportingReady:false},{revoke:true}]){
   const h=await harness(options),body=options.rejectPair?{reporting:{adminKey:'private'}}:{};const r=await h.route.PUT(h.request(body));assert.ok(r.status>=400);assert.equal(h.calls.writes.length,0);
  }
+});
+
+test("AI Usage PATCH saves model-bound effort without replacing credentials or sending a generation probe", async () => {
+  const h = await harness();
+  const r = await h.route.PATCH(h.request({ generationOptions: { reasoningEffort: "xhigh" } }));
+  assert.equal(r.status, 200);
+  assert.equal(h.calls.writes.length, 1);
+  const args = h.calls.writes[0];
+  assert.equal(args[1], "");
+  assert.equal(args[5], null);
+  assert.equal(args[6].apiKey, "synthetic-private-key");
+  assert.deepEqual(args[4], { model: "gpt-6-luna", reasoningEffort: "xhigh" });
+  assert.equal(h.calls.probes, 0);
+  assert.equal(h.calls.pairing.length, 0);
+  assert.doesNotMatch(await r.text(), /synthetic-private-key/);
+});
+
+test("AI Usage PATCH denies foreign providers, credential injection, unauthorized users and unsupported effort", async () => {
+  for (const [options, body] of [
+    [{ activeProvider: "openrouter" }, {}],
+    [{}, { apiKey: "injected" }],
+    [{}, { reporting: { adminKey: "injected" } }],
+    [{}, { generationOptions: { reasoningEffort: "invented" } }],
+    [{ authenticated: false }, {}],
+    [{ revoke: true }, {}],
+    [{ paired: false }, {}],
+    [{ blocked: true }, {}],
+  ]) {
+    const h = await harness(options);
+    const r = await h.route.PATCH(h.request(body));
+    assert.ok(r.status >= 400);
+    assert.equal(h.calls.writes.length, 0);
+  }
+  const h = await harness();
+  const r = await h.route.PATCH(h.request({}, "https://foreign.example"));
+  assert.ok(r.status >= 400);
+  assert.equal(h.calls.writes.length, 0);
+});
+
+
+test('wizard IDs reach provider verification but cannot change scope without the Admin key',async()=>{
+ const h=await harness();const response=await h.route.POST(h.request({reporting:{adminKey:'synthetic-admin',organizationId:'org-A',projectId:'proj_A',chatKey:'foreign-injected'}}));
+ assert.equal(response.status,200);assert.deepEqual(h.calls.pairing[0],{chatKey:'synthetic-private-key',adminKey:'synthetic-admin',organizationId:'org-A',projectId:'proj_A'});
+ assert.equal(h.calls.writes.length,0);
+ const denied=await h.route.PUT(h.request({reporting:{organizationId:'org-B',projectId:'proj_B'}}));
+ assert.equal(denied.status,400);assert.equal(h.calls.writes.length,0);
 });

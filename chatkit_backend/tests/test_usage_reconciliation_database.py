@@ -1,4 +1,5 @@
 """Approved price-repair contract on synthetic loopback data only."""
+from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 import unittest
@@ -65,6 +66,34 @@ class UsageReconciliationDatabaseTests(unittest.IsolatedAsyncioTestCase):
         context.plan_reply_outcome='succeeded';await finish_plan_reply(context)
         row=await (await self.op.execute('SELECT status,credits_used FROM portal_client_plan_runs WHERE id=%s',(context.plan_run_id,))).fetchone();self.assertEqual(row['status'],'settled');self.assertEqual(row['credits_used'],Decimal('.6'))
         following=await self.context();await reserve_plan_reply(following);await finish_plan_reply(following)
+
+    async def test_web_search_cost_settles_and_next_reply_can_start(self):
+        await self.op.execute("UPDATE portal_client_plan_months SET included_credits=1000 WHERE client_id=%s", (self.client,))
+        context = await self.context()
+        await reserve_plan_reply(context)
+        context.ai_model = "gpt-6-luna"
+        context.ai_provider = SimpleNamespace(name="openai")
+        usage = {"input_tokens": 100, "output_tokens": 10, "input_tokens_details": {"cached_tokens": 0}}
+        tool = SimpleNamespace(type="web_search_call", id="ws_synthetic", status="completed",
+                               action=SimpleNamespace(type="search"))
+        result = SimpleNamespace(
+            raw_responses=[SimpleNamespace(raw_usage=usage, output=[tool])],
+            context_wrapper=SimpleNamespace(usage=SimpleNamespace(requests=1)),
+        )
+        start = datetime(2026, 11, 27, tzinfo=timezone.utc)
+        await record_run_costs(context, result, request_id=context.plan_run_id, started_at=start, status="succeeded")
+        context.plan_provider_started = True
+        context.plan_reply_outcome = "succeeded"
+        await finish_plan_reply(context)
+        await finish_plan_reply(context)
+        row = await (await self.op.execute("SELECT status,credits_used FROM portal_client_plan_runs WHERE id=%s",
+                                           (context.plan_run_id,))).fetchone()
+        self.assertEqual(row["status"], "settled")
+        self.assertEqual(row["credits_used"], Decimal("10.015"))
+        following = await self.context()
+        await reserve_plan_reply(following)
+        following.plan_reply_outcome = "cancelled"
+        await finish_plan_reply(following)
 
     async def test_active_reply_and_completed_usage_incident_have_different_http_codes(self):
         context=await self.context();await reserve_plan_reply(context)

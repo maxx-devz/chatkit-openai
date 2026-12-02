@@ -5,7 +5,7 @@ import { modelBlocked } from "../lib/model-availability.js";
 
 test("Luna effort uses the exact API field; Auto and changed models omit optional parameters", () => {
   const model = { id: "gpt-6-luna" };
-  for (const reasoningEffort of ["low", "medium", "high"]) {
+  for (const reasoningEffort of ["low", "medium", "high", "xhigh"]) {
     const generationOptions = validateGenerationOptions("openai", model, { reasoningEffort });
     assert.deepEqual(runtimeGenerationOptions({ id: "openai", model: model.id, generationOptions }), { reasoning: { effort: reasoningEffort } });
     assert.deepEqual(runtimeGenerationOptions({ id: "openai", model: "gpt-other", generationOptions }), {});
@@ -37,4 +37,14 @@ test("temporary throttling never locks a listed model; real incompatibility rema
   assert.equal(modelBlocked({ availability: { status: "temporary" } }), false);
   assert.equal(modelBlocked({ supportsTools: false }), true);
   assert.equal(modelBlocked({ availability: { status: "blocked" } }), true);
+});
+
+test("documented reasoning families support Extra high and unknown models reject it", () => {
+  for (const id of ["gpt-6-luna", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna-2026-01-01"]) {
+    const generationOptions = validateGenerationOptions("openai", { id }, { reasoningEffort: "xhigh" });
+    assert.deepEqual(runtimeGenerationOptions({ id: "openai", model: id, generationOptions }), { reasoning: { effort: "xhigh" } });
+  }
+  assert.throws(() => validateGenerationOptions("openai", { id: "gpt-unknown" }, { reasoningEffort: "xhigh" }));
+  assert.throws(() => validateGenerationOptions("openrouter", { id: "vendor/model", reasoning: { supported_efforts: ["low"] } }, { reasoningEffort: "xhigh" }));
+  assert.deepEqual(modelReasoningEfforts("openrouter", { id: "vendor/model", reasoning: { supported_efforts: ["xhigh"] } }), ["auto", "xhigh"]);
 });

@@ -8,8 +8,10 @@ import {
   portalErrorResponse,
 } from "@/lib/portal-data";
 import { uploadErrorMessage } from "@/lib/chatkit-uploads";
+import { lookupWebsiteSelector, requestedWebsiteSelector } from "@/lib/chatkit-website";
 import { withDebuggerTrace, debuggerSpan } from "@/lib/debugger/server";
 import { isReplyRequest, streamWithWorkflow } from "@/lib/chatkit-workflow";
+import { loadSharedDocumentEvidence, serializeChatWithSharedDocuments, sharedDocumentFollowUp, sharedDocumentQuery } from "@/lib/chatkit-shared-documents";
 import {
   chatKitThreadId,
   chatKitInputText,
@@ -55,12 +57,16 @@ async function handlePOST(request) {
     }
     const run = async (send = () => {}) => {
     try {
-    // Python loads the full scoped thread. The proxy needs a text fallback only
-    // when a retry/attachment-only request has no new text for prepared sources.
-    const needsConversationContext = threadId && isReplyRequest(payload) && !chatKitInputText(payload);
-    if (needsConversationContext) send("context");
-    const conversationContext = needsConversationContext
-      ? await loadPortalConversationContext(context.clientId, context.userId, threadId)
+    const reply = isReplyRequest(payload);
+    const inputText = chatKitInputText(payload);
+    const retry = payload.type === "threads.retry_after_item";
+    const directSelector = mode === "work" && reply ? requestedWebsiteSelector(inputText) : null;
+    const needsConversationContext = reply && threadId && !directSelector && (retry || !inputText);
+    const resolveDocumentFollowUp = mode === "work" && reply && threadId && !directSelector && !sharedDocumentQuery(inputText)
+      && sharedDocumentFollowUp(inputText);
+    if (needsConversationContext || resolveDocumentFollowUp) send("context");
+    const conversationContext = needsConversationContext || resolveDocumentFollowUp
+      ? await loadPortalConversationContext(context.clientId, context.userId, threadId, retry ? payload.params?.item_id ?? "" : null)
         .catch((error) => {
           console.warn("Conversation context could not be loaded for assistant references", {
             code: error?.code || error?.publicDetails?.code || "database_error",
@@ -68,19 +74,37 @@ async function handlePOST(request) {
           return "";
         })
       : "";
-    const prepared = isReplyRequest(payload)
+    const currentQuestion = inputText || (retry
+      ? conversationContext.split("\n").filter(line => line.startsWith("User: ")).at(-1)?.slice(6) : "") || "";
+    const selector = directSelector || (mode === "work" && reply && retry
+      ? requestedWebsiteSelector(currentQuestion) : null);
+    if (selector) send("website");
+    const websiteEvidence = selector
+      ? lookupWebsiteSelector(context.approvedWebsiteUrl, selector, { signal: request.signal })
+      : null;
+    const documentsQuery = mode === "work" && reply && !selector && currentQuestion ? sharedDocumentQuery(inputText, conversationContext) : "";
+    if (documentsQuery) send("documents");
+    const documents = documentsQuery
+      ? loadSharedDocumentEvidence(request.headers, context.clientId, documentsQuery, undefined, { signal: request.signal }).catch((error) => {
+        console.warn("ChatKit shared documents unavailable", {
+          code: error?.publicDetails?.code || "read_failed",
+        });
+        return { available: false, has_more: false, items: [] };
+      })
+      : null;
+    const prepared = reply && !selector
       ? await loadPreparedSourceContext({ clientId: context.clientId }, chatKitInputText(payload) || conversationContext, mode)
       : { instructions: "", references: [] };
     // Supply connection/index availability only. The model chooses typed source
     // reads from the request and thread, without keyword-driven live prefetch.
     // Fresh indexes use SQL only; expired access gets a bounded metadata check.
-    const indexed = mode === "work" && isReplyRequest(payload)
+    const indexed = mode === "work" && reply && !selector
       ? await debuggerSpan("Project search index", () => indexedHubstaffSnapshot(context.clientId, context.hubstaffProjectUrl,
         {verifyAccess:true,signal:request.signal})) : null;
     const hubstaff = indexed?.snapshot || null;
     let url;
     let signedHeaders;
-    const body = JSON.stringify({
+    const body = serializeChatWithSharedDocuments({
       client_id: context.clientId,
       user_id: context.userId,
       instructions: appendPreparedInstructions(ASSISTANT_INSTRUCTIONS, prepared.instructions),
@@ -89,8 +113,9 @@ async function handlePOST(request) {
       hubstaff,
       hubstaff_index_binding: indexed?.binding || "",
       chat_mode: mode,
+      ...(websiteEvidence ? { website_selector: await websiteEvidence } : {}),
       payload,
-    });
+    }, await documents);
     try {
       url = chatKitBackendUrl(process.env.CHATKIT_BACKEND_URL || "http://127.0.0.1:8000");
       signedHeaders = signChatKitRequest(body, process.env.CHATKIT_BACKEND_SECRET);

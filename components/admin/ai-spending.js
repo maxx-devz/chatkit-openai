@@ -4,7 +4,38 @@ import ActionCue from "@/components/portal-ui/action-cue";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { costStatus, spendingCsv, clientModelUsageCsv, usd, unpricedReason } from "../../lib/ai-spending-format.js";
+import SortableUsageTable from "./sortable-usage-table";
 import styles from "./portal-usage.module.css";
+
+const number = new Intl.NumberFormat();
+const count = value => value == null ? "Unknown" : number.format(value);
+const byClient = { key: "client", direction: "ascending" };
+const byLastRecorded = { key: "lastRecordedAt", direction: "descending" };
+const modelColumns = [
+  { key: "client", label: "Client" },
+  { key: "providerModel", label: "Provider / model", value: row => `${row.provider} / ${row.model}`,
+    format: (_value, row) => <>{row.provider}<br />{row.model}</> },
+  { key: "organizationId", label: "Organization ID" },
+  { key: "projectId", label: "Project ID" },
+  { key: "requests", label: "Requests", numeric: true },
+  { key: "inputTokens", label: "Input tokens", numeric: true, format: count },
+  { key: "outputTokens", label: "Output tokens", numeric: true, format: count },
+  { key: "knownUsd", label: "Known cost", numeric: true, format: usd },
+  { key: "coverage", label: "Coverage", value: row => row.unknownEvents ? "Partial subtotal" :
+    row.estimatedEvents ? "Includes estimates" : "Provider reported" },
+];
+const spendingColumns = [
+  { key: "name", label: "Client" },
+  { key: "lastRecordedAt", label: "Last cost recorded · UTC", format: value => value?.slice(0, 19).replace("T", " ") || "Not recorded" },
+  { key: "knownUsd", label: "Known subtotal", numeric: true, format: usd },
+  { key: "reportedUsd", label: "Provider reported", numeric: true, format: usd },
+  { key: "estimatedUsd", label: "Estimated", numeric: true, format: usd },
+  { key: "coverage", label: "Coverage", value: costStatus, format: (value, client) => <>
+    <strong>{value}</strong><br />
+    {client.turns} recorded replies · {client.unpricedEvents} unpriced events · {client.missingTurns} replies missing costs
+    {client.unpricedReasons?.length > 0 && <><br />{client.unpricedReasons.map(unpricedReason).join("; ")}</>}
+  </> },
+];
 
 export default function AiSpending() {
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -67,21 +98,17 @@ export default function AiSpending() {
     {!data && !snapshot.error && <p role="status">Loading client spending…</p>}
     {data && !data.ready && <p className={styles.notice} role="status">{data.setupMessage}</p>}
     {data?.ready && <>
-      <details className={styles.spendingTable} open><summary>Client usage by model</summary><button type="button" onClick={()=>download(true)}>Export client/model CSV</button><p>Portal-recorded attribution. IDs are shown only when captured for that connection; older records remain “Not recorded.” Costs may be estimates and are separate from organization-wide provider totals.</p>
-        {data.modelUsage?.length?<div style={{overflowX:'auto'}}><table><caption>Client and model usage · {month} UTC</caption><thead><tr><th>Client</th><th>Provider / model</th><th>Organization ID</th><th>Project ID</th><th>Requests</th><th>Input tokens</th><th>Output tokens</th><th>Known cost</th><th>Coverage</th></tr></thead><tbody>{data.modelUsage.map((row,index)=><tr key={index}><td>{row.client}</td><td>{row.provider}<br/>{row.model}</td><td>{row.organizationId||'Not recorded'}</td><td>{row.projectId||'Not recorded'}</td><td>{row.requests}</td><td>{row.inputTokens===null?'Unknown':new Intl.NumberFormat().format(row.inputTokens)}</td><td>{row.outputTokens===null?'Unknown':new Intl.NumberFormat().format(row.outputTokens)}</td><td>{usd(row.knownUsd)}</td><td>{row.unknownEvents?'Partial subtotal':row.estimatedEvents?'Includes estimates':'Provider reported'}</td></tr>)}</tbody></table></div>:<p>No client/model records for this month.</p>}
-        {data.modelUsageTruncated&&<p>Showing the first 500 client/model groups.</p>}
+      <details className={styles.spendingDetails} open>
+        <summary>Client usage by model</summary>
+        <button className={styles.csvBtn} type="button" onClick={() => download(true)}>Export client/model CSV</button>
+        <p>Portal-recorded attribution. Costs may be estimates and are separate from organization-wide provider totals.</p>
+        {data.modelUsage?.length ? <SortableUsageTable key={month} caption={`Client and model usage · ${month} UTC`}
+          rows={data.modelUsage} columns={modelColumns} defaultSort={byClient} /> :
+          <p>No client/model records for this month.</p>}
+        {data.modelUsageTruncated && <p>Showing the first 500 client/model groups.</p>}
       </details>
-      <div className={styles.spendingTable}>
-        <table><caption>Recorded API costs for {month} (UTC)</caption>
-          <thead><tr><th>Client</th><th>Known subtotal</th><th>Provider reported</th><th>Estimated</th><th>Coverage</th></tr></thead>
-          <tbody>{data.clients.map(client => <tr key={client.slug}>
-            <th scope="row">{client.name}</th><td>{usd(client.knownUsd)}</td><td>{usd(client.reportedUsd)}</td>
-            <td>{usd(client.estimatedUsd)}</td><td><strong>{costStatus(client)}</strong><br />
-              {client.turns} recorded replies · {client.unpricedEvents} unpriced events · {client.missingTurns} replies missing costs
-              {client.unpricedReasons?.length > 0 && <><br />{client.unpricedReasons.map(unpricedReason).join("; ")}</>}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
+      {data.clients.length > 0 && <SortableUsageTable key={month} caption={`Recorded API costs for ${month} (UTC)`}
+        rows={data.clients} columns={spendingColumns} defaultSort={byLastRecorded} newestKey="lastRecordedAt" rowKey={row => row.slug} />}
       {!data.clients.length && <p>No client accounts yet.</p>}
       <p className={styles.note}>OpenAI amounts are estimates using saved, published standard pricing and actual reported tokens.
         OpenRouter amounts are provider-reported when supplied. Unknown models, missing usage, failed/cancelled calls,

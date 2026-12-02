@@ -3,7 +3,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 const EMPTY = Object.freeze({ id: 0, active: false, closing: false, mode: "work", outcome: null, steps: [] });
-const STAGES = new Set(["sending", "access", "context", "hubstaff", "backend", "ready", "stream"]);
+const STAGES = new Set(["sending", "access", "context", "website", "documents", "hubstaff", "backend", "ready", "stream"]);
 const WorkflowContext = createContext(null);
 
 export function createClientAiWorkflowStore() {

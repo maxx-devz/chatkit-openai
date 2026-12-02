@@ -108,6 +108,10 @@ def accepted_choice(payload):
 async def select_response_route(context, query, *, previous_queries=(), has_attachment=False):
     if context.chat_mode == "general":
         return "general"
+    if getattr(context, "website_selector", None) is not None:
+        return "website_selector"
+    if getattr(context, "shared_documents", None) is not None:
+        return "work"
     fallback = route_response(query, has_attachment=has_attachment, has_hubstaff=bool(context.hubstaff))
     if not eligible(context, query, has_attachment=has_attachment):
         return fallback

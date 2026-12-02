@@ -32,7 +32,7 @@ async function auditGET(request) {
   } catch (error) { return failure(error); }
 }
 
-async function configure(request, save) {
+async function configure(request, save, modelOnly = false) {
   try {
     assertTrustedOrigin(request.headers);
     const { admin } = await resolveAdminContext(request.headers);
@@ -40,6 +40,14 @@ async function configure(request, save) {
     if (!settings.ready) return Response.json({ error: settings.setupMessage }, { status: 503, headers });
     const body = await readJsonRequest(request, 6000);
     const id = validateProvider(body.provider);
+    if (modelOnly) {
+      if (Object.keys(body).some(key => !["provider", "model", "generationOptions"].includes(key))) {
+        return Response.json({ error: "Only the active model and reasoning effort can be changed here." }, { status: 400, headers });
+      }
+      if (id !== settings.activeProvider || !settings.providers.find(item => item.id === id)?.configured) {
+        return Response.json({ error: "The active connection changed. Reload models before saving." }, { status: 409, headers });
+      }
+    }
     const key = body.apiKey ? validateProviderKey(id, body.apiKey) : "";
     const provider = key ? providerFromKey(id, key) : await getRuntimeProvider(id);
     if (!provider.apiKey) return Response.json({ error: "Enter an API key for this provider." }, { status: 400, headers });
@@ -47,10 +55,10 @@ async function configure(request, save) {
     if(id==='openai' && (save||body.reporting)){
       if(!settings.reportingReady)throw new OpenAIReportingError('Run npm run site-ai:migrate against the approved database to enable paired reporting.',503);
       const saved=settings.providers.find(item=>item.id==='openai')?.reporting;
-      if(key&&!body.reporting?.adminKey)throw new OpenAIReportingError('Enter the organization Admin key when replacing the OpenAI chat key.');
+      if((key||body.reporting?.projectId||body.reporting?.organizationId)&&!body.reporting?.adminKey)throw new OpenAIReportingError('Enter the organization Admin key when replacing the OpenAI chat key.');
       if(body.reporting?.adminKey){
-        reporting=await verifyOpenAIReportingPair({chatKey:provider.apiKey,adminKey:body.reporting.adminKey},{signal:request.signal});
-        provider.defaultHeaders={...provider.defaultHeaders,'OpenAI-Organization':reporting.binding.organizationId,'OpenAI-Project':reporting.binding.projectId};
+        reporting=await verifyOpenAIReportingPair({chatKey:provider.apiKey,adminKey:body.reporting.adminKey,organizationId:body.reporting.organizationId??'',projectId:body.reporting.projectId??''},{signal:request.signal});
+        provider.defaultHeaders={...provider.defaultHeaders,...(reporting.binding.organizationId?{'OpenAI-Organization':reporting.binding.organizationId}:{}),...(reporting.binding.projectId?{'OpenAI-Project':reporting.binding.projectId}:{})};
       }else if(!saved?.paired)throw new OpenAIReportingError('Connect the organization Admin key and project before saving OpenAI settings.');
     }
     const account = id === "openrouter" ? await checkOpenRouterAccount(provider) : undefined;
@@ -64,11 +72,11 @@ async function configure(request, save) {
       catch (error) { return Response.json({ error: error.message }, { status: 400, headers }); }
       if (request.signal.aborted) return Response.json({ error: "Saving was cancelled." }, { status: 409, headers });
       await resolveAdminContext(request.headers);
-      await saveProviderConfiguration(id, key, model, admin.id, generationOptions, reporting);
+      await saveProviderConfiguration(id, key, model, admin.id, generationOptions, reporting, ...(modelOnly ? [provider] : []));
       return Response.json({ ...await publicProviderSettings(), account,
         activation: { provider: id, id: model, generationOptions, generationTested: false } }, { headers });
     }
-    return Response.json({ ...catalog, account, savedModel: provider.model }, { headers });
+    return Response.json({ ...catalog, account, savedModel: provider.model, ...(reporting?{reporting:{scope:reporting.binding.scope,organizationId:reporting.binding.organizationId,projectId:reporting.binding.projectId||'',chatProjectId:reporting.binding.chatProjectId||'',organizationMatch:reporting.binding.organizationMatch}}:{} ) }, { headers });
   } catch (error) { return failure(error); }
 }
 
@@ -80,3 +88,7 @@ export const GET=withAdminAudit("admin.provider_settings",auditGET);
 export const POST=withAdminAudit("admin.provider_settings",auditPOST);
 
 export const PUT=withAdminAudit("admin.provider_settings",auditPUT);
+
+// AI Usage quick controls cannot rotate keys or switch providers.
+async function auditPATCH(request) { return configure(request, true, true); }
+export const PATCH=withAdminAudit("admin.provider_settings",auditPATCH);

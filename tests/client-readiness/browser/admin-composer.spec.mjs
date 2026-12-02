@@ -1,7 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { ADMIN_WIDGETS } from "../../../lib/admin-assistant-widgets.js";
 import { buildAdminHourWidget } from "../../../lib/admin-hour-widget.js";
+import { assistantHistoryKey } from "../../../lib/admin-assistant-window.js";
 import { adminWidgetNotice } from "../../../lib/admin-assistant-visuals.js";
+
+const historyKey = assistantHistoryKey("fixture-admin");
 
 const report = {
   version: 1, id: "40cc95ac-79a3-4f62-bac7-c28de16e2e0a",
@@ -55,7 +58,7 @@ function historySession(title, outputs, view) {
     ...(view ? { dashboardView: view } : {}) };
 }
 async function seedHistory(page, sessions) {
-  await page.addInitScript(value => { if (!localStorage.getItem("aoc-admin-assistant-history-v1")) localStorage.setItem("aoc-admin-assistant-history-v1", JSON.stringify(value)); }, sessions);
+  await page.addInitScript(({ key, value }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(value)); }, { key: historyKey, value: sessions });
 }
 const copyOutput = (id, title) => ({ ...report, id: "00000000-0000-4000-8000-" + String(id).padStart(12, "0"), title });
 
@@ -113,8 +116,8 @@ test("files are staged until Ask assistant and contents are not saved in browser
   await expect(card(page, report)).toBeVisible();
   expect(state.requests).toHaveLength(1); expect(state.requests[0].headers["content-type"]).toMatch(/multipart\/form-data/);
   expect(state.requests[0].body).toContain("FIXTURE_FILE_CONTENT_ONLY");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("aoc-admin-assistant-history-v1"))).toContain("fixture.csv");
-  const saved = await page.evaluate(() => localStorage.getItem("aoc-admin-assistant-history-v1"));
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), historyKey)).toContain("fixture.csv");
+  const saved = await page.evaluate(key => localStorage.getItem(key), historyKey);
   expect(saved).not.toContain("FIXTURE_FILE_CONTENT_ONLY");
 });
 

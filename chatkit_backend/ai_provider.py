@@ -120,8 +120,8 @@ def agent_model_settings(context=None):
         # A free selection must not become paid inference if routing/prices
         # change. This does not bypass account privacy or enable paid plugins.
         extra_body["provider"] = {"max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0}}
-    if isinstance(options, dict) and options.get("model") == config.model and effort in ("low", "medium", "high"):
-        if config.name == "openai" and re.fullmatch(r"gpt-6-luna(?:-\d{4}-\d{2}-\d{2})?", config.model):
+    if isinstance(options, dict) and options.get("model") == config.model and effort in ("low", "medium", "high", "xhigh"):
+        if config.name == "openai" and re.fullmatch(r"gpt-(?:6-luna|6\.2-(?:astra|sol)|6\.1-terra)(?:-\d{4}-\d{2}-\d{2})?", config.model):
             kwargs["reasoning"] = Reasoning(effort=effort)
         elif config.name == "openrouter" and not config.model.startswith("openrouter/"):
             extra_body["reasoning"] = {"effort": effort}

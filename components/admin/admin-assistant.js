@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import aocIcon from "@/aoc-icon.png";
+import { assistantHistoryKey } from "@/lib/admin-assistant-window";
 import styles from "./admin-assistant.module.css";
 import { openaiIssue, providerBillingUrl } from "@/lib/openai-issues";
 import AdminAssistantComposer, {WidgetText} from "./admin-assistant-composer";
@@ -21,7 +22,6 @@ const STARTERS = [
   "Suggest a safe monthly usage policy for our client portal.",
 ];
 
-const HISTORY_STORAGE_KEY = "aoc-admin-assistant-history-v1";
 const MAX_HISTORY_SESSIONS = 30;
 const MAX_HISTORY_MESSAGES = 40;
 function widgetConfirmation(text = "") {
@@ -281,7 +281,11 @@ function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
   );
 }
 
-export default function AdminAssistant({ clients }) {
+export default function AdminAssistant({ clients = [], historyOwnerId = "unassigned", embedded = false, visible = true }) {
+  const historyStorageKey = assistantHistoryKey(historyOwnerId);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [contextStatus, setContextStatus] = useState("");
+  const conversationRef = useRef(null);
   const [messages, setMessages] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState("");
@@ -290,6 +294,7 @@ export default function AdminAssistant({ clients }) {
   const [clientSlug, setClientSlug] = useState("");
   const [savedModel, setSavedModel] = useState("");
   const [provider, setProvider] = useState("openai");
+  const blockedProvider = embedded && provider !== "openai";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [renamingSessionId, setRenamingSessionId] = useState("");
@@ -306,7 +311,7 @@ export default function AdminAssistant({ clients }) {
   function persistHistory(nextSessions) {
     try {
       window.localStorage.setItem(
-        HISTORY_STORAGE_KEY,
+        historyStorageKey,
         JSON.stringify(nextSessions.slice(0, MAX_HISTORY_SESSIONS)),
       );
     } catch {
@@ -318,7 +323,7 @@ export default function AdminAssistant({ clients }) {
     let stored = [];
     try {
       stored = compactEmptySessions(
-        normalizeHistory(JSON.parse(window.localStorage.getItem(HISTORY_STORAGE_KEY) || "[]")),
+        normalizeHistory(JSON.parse(window.localStorage.getItem(historyStorageKey) || "[]")),
       );
     } catch {
       stored = [];
@@ -335,7 +340,7 @@ export default function AdminAssistant({ clients }) {
       setClientSlug(nextSessions[0].clientSlug);
       setHistoryReady(true);
     });
-  }, []);
+  }, [historyStorageKey]);
 
   useEffect(() => {
     if (!historyReady || !activeSessionId) return;
@@ -356,14 +361,14 @@ export default function AdminAssistant({ clients }) {
           };
         });
         try {
-          window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(updated.slice(0, MAX_HISTORY_SESSIONS)));
+          window.localStorage.setItem(historyStorageKey, JSON.stringify(updated.slice(0, MAX_HISTORY_SESSIONS)));
         } catch {
           // Browser storage may be disabled or full; the current session still works.
         }
         return updated;
       });
     });
-  }, [activeSessionId, clientSlug, historyReady, messages]);
+  }, [activeSessionId, clientSlug, historyReady, messages, historyStorageKey]);
 
   useEffect(() => {
     let active = true;
@@ -379,7 +384,11 @@ export default function AdminAssistant({ clients }) {
     return () => { active = false; window.removeEventListener("aoc:provider-settings-changed", refresh); };
   }, []);
 
-
+  useEffect(() => () => { activeRequestRef.current?.controller.abort(); activeRequestRef.current = null; }, []);
+  useEffect(() => {
+    const node = conversationRef.current;
+    if (visible && node?.clientHeight) node.scrollTop = node.scrollHeight;
+  }, [messages, visible]);
 
   function chooseClient(value) {
     if (value === clientSlug) return;
@@ -416,6 +425,7 @@ export default function AdminAssistant({ clients }) {
     setActiveSessionId(session.id);
     setClientSlug(session.clientSlug || "");
     setMessages(nextMessages);
+    setHistoryOpen(false);
     setInput("");
     setError("");
   }
@@ -523,7 +533,7 @@ export default function AdminAssistant({ clients }) {
 
   function sendMessage(rawContent, { retryAssistantId = "", attachments = [], widgetType = "" } = {}) {
     const content = rawContent.trim();
-    if (!content || busy) return false;
+    if (!content || busy || blockedProvider) return false;
 
     const retryIndex = retryAssistantId
       ? messages.findIndex((message) => message.id === retryAssistantId)
@@ -571,7 +581,7 @@ export default function AdminAssistant({ clients }) {
       assistantMessageId,
     };
 
-    const payload={messages:requestMessages,...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
+    const payload={messages:requestMessages,...(embedded?{operationalContext:true}:{}),...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
     const payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
     const savedOutputs = savedAdminOutputsForRequest(baseMessages, Math.max(0, 280000 - payloadBytes));
     if (savedOutputs.length) payload.savedOutputs = savedOutputs;
@@ -599,6 +609,10 @@ export default function AdminAssistant({ clients }) {
         let needsWidgetData = false;
         await readJsonLines(response, (event) => {
           if (activeRequestRef.current?.id !== requestId) return;
+          if (event.type === "context" && event.summary) {
+            setContextStatus(`Context refreshed ${new Date(event.summary.capturedAt).toLocaleTimeString()} · ${event.summary.clients} client(s) · ${event.summary.categories} record categories`);
+          }
+          if (event.type === "status" && typeof event.message === "string") setContextStatus(event.message);
           if (event.type === "delta" && typeof event.delta === "string") {
             receivedText += event.delta;
             setMessages((current) => current.map((message) => (
@@ -626,9 +640,12 @@ export default function AdminAssistant({ clients }) {
               );
             }
           if (event.type === "error") {
-            throw Object.assign(new Error(event.message || "The response stream failed."), { code: event.code });
+            const reference = typeof event.reference === "string" ? ` (Request reference: ${event.reference})` : "";
+            throw Object.assign(new Error(`${event.message || "The response stream failed."}${reference}`), { code: event.code });
           }
 if (event.type === "done") {
+  if (typeof event.model === "string") setSavedModel(event.model);
+  setContextStatus(current => /^(Reading|Preparing) /.test(current) ? "Response complete ? Authorized records checked." : current);
   setMessages(current =>
     current.map(message =>
       message.id === assistantMessageId
@@ -657,6 +674,7 @@ if (event.type === "done") {
         if (activeRequestRef.current?.id !== requestId) return;
         if (requestError.name === "AbortError") return;
         const message = requestError.message || "The assistant could not respond.";
+        setContextStatus("");
         setMessages((current) => current.map((candidate) => (
           candidate.id === assistantMessageId
             ? {
@@ -694,9 +712,9 @@ if (event.type === "done") {
   }
 
   return (
-    <section className={styles.card} id="assistant" aria-labelledby="admin-assistant-title">
+    <section className={`${styles.card} ${embedded ? styles.embedded : ""}`} id="assistant" aria-labelledby={embedded ? undefined : "admin-assistant-title"}>
       <header className={styles.header}>
-        <div className={styles.heading}>
+        {!embedded && <div className={styles.heading}>
           <span className={styles.headingIcon}>
             <Image src={aocIcon} alt="" width={30} height={30} />
           </span>
@@ -706,6 +724,7 @@ if (event.type === "done") {
             <span>Ask about portal operations, client controls, and approved knowledge.</span>
           </div>
         </div>
+        }
         <div className={styles.contextControls}>
           <label>
             <span>Client context</span>
@@ -718,10 +737,15 @@ if (event.type === "done") {
           </label>
         </div>
       </header>
-      <p className={styles.modelStatus}>Active: {savedModel || "Configure a provider above"}</p>
+      {blockedProvider && <p className={styles.notice} role="status">Expanded operations context is approved for OpenAI only. Select your saved OpenAI connection in AI Usage to continue. Your history stays private here.</p>}
+      <div className={styles.contextBar}>
+        <p className={styles.modelStatus}>Active: {savedModel || "Configure a provider in Access & Security"}</p>
+        {embedded && <button type="button" className={styles.historyToggle} aria-expanded={historyOpen}
+          aria-controls="admin-assistant-history" onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? "Hide history" : "Conversation history"}</button>}
+      </div>
 
-      <div className={styles.body}>
-        <aside className={styles.history} aria-label="Previous admin conversations">
+      <div className={`${styles.body} ${historyOpen ? styles.historyExpanded : ""}`}>
+        <aside id="admin-assistant-history" className={styles.history} aria-label="Previous admin conversations">
           <div className={styles.historyHeader}>
             <div><span>Workspace</span><h3>Conversation history</h3></div>
             <div className={styles.historyActions}>
@@ -794,11 +818,11 @@ if (event.type === "done") {
             ))}
             {!sessions.length ? <p className={styles.noHistory}>No previous conversations.</p> : null}
           </div>
-          <p className={styles.historyNote}>Saved in this browser only.</p>
+          <p className={styles.historyNote}>Saved in this browser for this administrator.</p>
         </aside>
 
         <div className={styles.chatColumn}>
-        <div className={styles.conversation} aria-live="polite">
+        <div ref={conversationRef} className={styles.conversation} aria-live="polite">
           {!messages.length ? (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon}><Image src={aocIcon} alt="" width={42} height={42} /></span>
@@ -818,7 +842,7 @@ if (event.type === "done") {
             <AdminMessage
               key={message.id}
               message={message}
-              onRetry={retryMessage}
+              onRetry={blockedProvider ? null : retryMessage}
               onOpenWidget={(id, trigger) =>
   dashboardRef.current?.open(id, trigger)
 }
@@ -833,6 +857,7 @@ if (event.type === "done") {
             </p>
           ) : null}
 
+          {contextStatus && <p className={styles.contextStatus} role="status">{contextStatus}</p>}
           {historyReady ? (
             <AdminAssistantComposer
               key={activeSessionId}
@@ -840,6 +865,7 @@ if (event.type === "done") {
               onChange={setInput}
               onSend={sendMessage}
               busy={busy}
+              disabled={blockedProvider}
               provider={provider}
             />
           ) : (

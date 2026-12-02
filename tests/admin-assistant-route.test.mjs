@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
 import path from "node:path";
+import {ADMIN_RECORD_TOOL} from "../lib/admin-assistant-records.js";
 import {ADMIN_VISUAL_TOOL,parseAdminVisual} from "../lib/admin-assistant-visuals.js";
 const origin="https://portal.example";
 process.env.BETTER_AUTH_URL=origin;
@@ -14,7 +15,8 @@ async function fixture({denied=false,events,providerId="openai",evidence=null,re
   const output={id:"call_fixture",type:"function_call",name:ADMIN_VISUAL_TOOL,arguments:JSON.stringify(value)};
   const eventList=events||[{type:"response.output_item.done",item:output},{type:"response.completed",response:{output:[output],usage:{input_tokens:25,output_tokens:80,total_tokens:105}}}];
   const f={
-    withAdminAudit:(_name,handler)=>handler,
+    withAdminAudit:(_name,handler)=>handler, ADMIN_RECORD_TOOL,
+    loadAdminOperationalContext:async()=>null,readAuthorizedAdminRecords:async()=>({records:[]}),
     resolveAdminContext:async()=>{state.order.push("auth");if(denied)throw Object.assign(new Error("Forbidden"),{publicDetails:{status:403,message:"Forbidden"}});return {admin:{id:"fixture-admin"}};},
     loadAdminHourEvidence:async()=>evidence,
     createAdminClientRetrieval:async()=>retrieval||({enabled:false,target:"",website:null,context:null,read:async()=>({available:false})}),
