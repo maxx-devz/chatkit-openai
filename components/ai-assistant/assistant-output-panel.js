@@ -14,19 +14,19 @@ function downloadCsv(table,title) {
   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function Chart({chart,index,outputId}) {
-  const chartRef=useRef(null),[width,setWidth]=useState(760);
+  const chartRef=useRef(null),[availableWidth,setAvailableWidth]=useState(760);
   useEffect(()=>{
-    const observer=new ResizeObserver(entries=>setWidth(Math.max(260,Math.min(760,Math.round(entries[0].contentRect.width)))));
+    const observer=new ResizeObserver(entries=>setAvailableWidth(Math.max(1,Math.floor(entries[0].contentRect.width))));
     if(chartRef.current)observer.observe(chartRef.current);
     return()=>observer.disconnect();
   },[]);
-  const left=width<500?48:64,plotWidth=width-left-24,tickCount=width<500?4:8;
+  const left=64,right=24,categoryWidth=132;
+  const width=Math.max(availableWidth,left+right+chart.labels.length*categoryWidth);
+  const plotWidth=width-left-right;
   const all=chart.series.flatMap(s=>s.values).filter(v=>v!==null);
   const min=Math.min(0,...all),max=Math.max(0,...all),span=max-min||1;
   const x=i=>left+(i+.5)*plotWidth/chart.labels.length;
   const y=v=>240-(v-min)/span*208;
-  const labelLength=Math.max(5,Math.min(14,Math.floor(plotWidth/Math.min(tickCount,chart.labels.length)/7)));
-  const short=label=>label.length>labelLength?label.slice(0,labelLength-1)+"\u2026":label;
   const table={columns:["Label",...chart.series.map(s=>s.name+(chart.unit?" ("+chart.unit+")":""))],rows:chart.labels.map((label,i)=>[label,...chart.series.map(s=>s.values[i])])};
   const total=chart.type==="donut"?chart.series[0].values.reduce((sum,v)=>sum+(v??0),0):0;
   const offsets=chart.type==="donut"?chart.series[0].values.map((_,i)=>chart.series[0].values.slice(0,i).reduce((sum,v)=>sum+(v??0),0)/total*565.487):[];
@@ -41,7 +41,7 @@ function Chart({chart,index,outputId}) {
         })}
         <text x="120" y="116" textAnchor="middle" className={styles.donutTotal}>{valueText(total)}</text><text x="120" y="140" textAnchor="middle">{chart.unit||"Total"}</text>
       </svg><ul className={styles.legend}>{chart.labels.map((l,i)=><li key={i}><i style={{background:colors[i%colors.length]}}/>{l}: {valueText(chart.series[0].values[i])}</li>)}</ul></div>
-      : <><svg viewBox={"0 0 "+width+" 295"} role="img" aria-label={chart.title+". "+chart.unit+". Data table follows."}>
+      : <><div className={styles.chartScroll} role="region" aria-label={chart.title+" plot; scroll horizontally for more labels"} tabIndex={0}><div className={styles.chartPlot} style={{width}}><svg viewBox={"0 0 "+width+" 260"} role="img" aria-label={chart.title+". "+chart.unit+". Data table follows."}>
         {Array.from({length:5},(_,i)=>min+span*i/4).map((v,i)=><g key={i}><line x1={left} x2={width-24} y1={y(v)} y2={y(v)} stroke="#dbe5f0"/><text x={left-9} y={y(v)+4} textAnchor="end">{new Intl.NumberFormat(undefined,{notation:"compact",maximumFractionDigits:1}).format(v)}</text></g>)}
         <line x1={left} x2={width-24} y1={y(0)} y2={y(0)} stroke="#8294a8"/>
         {chart.series.map((series,s)=>{
@@ -55,8 +55,7 @@ function Chart({chart,index,outputId}) {
           const path=series.values.map((v,i)=>{if(v===null){connected=false;return "";}const p=(connected?"L":"M")+x(i)+","+y(v);connected=true;return p;}).join(" ");
           return <g key={s}><path d={path} fill="none" stroke={color} strokeWidth="3"/>{series.values.map((v,i)=>v===null?null:<circle key={i} cx={x(i)} cy={y(v)} r="3" fill={color}><title>{chart.labels[i]+" · "+series.name+": "+valueText(v)}</title></circle>)}</g>;
         })}
-        {chart.labels.map((label,i)=>i%Math.max(1,Math.ceil(chart.labels.length/tickCount))===0?<text key={i} x={x(i)} y="265" textAnchor="middle"><title>{label}</title>{short(label)}</text>:null)}
-      </svg><ul className={styles.legend}>{chart.series.map((s,i)=><li key={i}><i style={{background:s.color||colors[i%colors.length]}}/>{s.name}{chart.unit?" · "+chart.unit:""}</li>)}</ul></>}
+      </svg><div className={styles.axisLabels} style={{marginLeft:left,marginRight:right,gridTemplateColumns:`repeat(${chart.labels.length},minmax(0,1fr))`}}>{chart.labels.map((label,i)=><span key={i}>{label}</span>)}</div></div></div><ul className={styles.legend}>{chart.series.map((s,i)=><li key={i}><i style={{background:s.color||colors[i%colors.length]}}/>{s.name}{chart.unit?" · "+chart.unit:""}</li>)}</ul></>}
     <p className={styles.provenance}>{chart.period} · Source: {chart.source}</p>
     {chart.series.some(s=>s.values.includes(null))&&<p className={styles.hint}>Available values only. Missing observations are excluded from the chart.</p>}
     <details><summary>View chart data</summary><Table {...table} label={chart.title+" — chart data"}/><button type="button" onClick={()=>downloadCsv(table,chart.title)}>Download CSV</button></details>
