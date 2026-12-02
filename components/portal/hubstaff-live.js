@@ -293,21 +293,17 @@ export function HubstaffMetrics() {
       return [
         { label: "Hours Used This Month", value: EMPTY_VALUE, suffix: "hrs", detail, tone: "blue", icon: "clock" },
         { label: "Hours Remaining", value: EMPTY_VALUE, suffix: "hrs", detail, tone: "orange", icon: "clock" },
-        { label: "Hubstaff Project", value: projectConfigured ? "Loading" : "Not connected", detail, tone: "purple", icon: "project" },
-        { label: "Task Progress", value: EMPTY_VALUE, detail, tone: "green", icon: "tasks" },
+        { label: "Awaiting Client Review", value: EMPTY_VALUE, detail, tone: "green", icon: "tasks" },
       ];
     }
 
-    const { costBudget, hours, project } = data;
+    const { costBudget, hours } = data;
     const showCostBudget = Boolean(costBudget && hours.remaining === null);
     const budgetUsed = hours.budgetSpent ?? hours.used;
     const usedProgress = hours.limit && budgetUsed !== null
       ? (budgetUsed / hours.limit) * 100
       : null;
     const workflowColumns = Array.isArray(workflow?.columns) ? workflow.columns : [];
-    const activeTasks = workflowColumns
-      .filter((column) => column.stage !== "done" && !referenceColumn(column))
-      .reduce((total, column) => total + column.taskCount, 0);
     const reviewTasks = workflowColumns
       .filter((column) => column.stage === "review")
       .reduce((total, column) => total + column.taskCount, 0);
@@ -319,16 +315,13 @@ export function HubstaffMetrics() {
       : hours.over > 0
         ? `${formatHours(hours.over)} hrs over the ${budgetLabel}`
         : `${formatHours(budgetUsed)} of ${formatHours(hours.limit)} hrs used / ${budgetLabel}`;
-    const projectDetail = costBudget
-      ? showCostBudget
-        ? budgetPeriodDetail(costBudget) || "Current Hubstaff cost budget"
-        : costBudgetDetail(costBudget) + " " + budgetPeriodDetail(costBudget)
-      : `${titleCase(project.status)} / Open in Hubstaff`;
+    const reviewAvailable = Boolean(workflow?.configured && Array.isArray(workflow.columns) && ["ready", "refreshing"].includes(workflowStatus));
+    const reviewPartial = Boolean(workflow?.source?.partial || workflow?.source?.truncated);
     const secondaryMetric = showCostBudget ? {
       label: "Budget Remaining",
       value: formatMoney(costBudget.remaining, costBudget.currency),
       suffix: "",
-      detail: costBudgetDetail(costBudget),
+      detail: [costBudgetDetail(costBudget), budgetPeriodDetail(costBudget)].filter(Boolean).join(" "),
       progress: costBudget.limit ? (costBudget.remaining / costBudget.limit) * 100 : null,
       tone: "orange",
       icon: "clock",
@@ -336,7 +329,7 @@ export function HubstaffMetrics() {
       label: "Hours Remaining",
       value: formatHours(hours.remaining),
       suffix: hours.remaining === null ? "" : "hrs",
-      detail: remainingDetail,
+      detail: [remainingDetail, costBudget ? costBudgetDetail(costBudget) : "", costBudget ? budgetPeriodDetail(costBudget) : ""].filter(Boolean).join(" "),
       progress: usedProgress === null ? null : 100 - usedProgress,
       tone: "orange",
       icon: "clock",
@@ -349,23 +342,11 @@ export function HubstaffMetrics() {
       },
       secondaryMetric,
       {
-        label: "Hubstaff Project", value: project.name, href: project.url,
-        detail: projectDetail, tone: "purple", icon: "project",
-      },
-      {
-        label: "Current Work",
-        value: workflowStatus === "loading" || workflowStatus === "waiting"
-          ? "Loading"
-          : workflowStatus === "error"
-            ? EMPTY_VALUE
-            : activeTasks
-              ? `${activeTasks} active`
-              : "All clear",
-        detail: workflowStatus === "error"
-          ? "Workflow is temporarily unavailable"
-          : reviewTasks
-            ? `${reviewTasks} waiting for review`
-            : `${workflowColumns.length} workflow stages`,
+        label: "Awaiting Client Review",
+        value: reviewAvailable ? (reviewPartial ? (reviewTasks ? `${reviewTasks}+` : EMPTY_VALUE) : String(reviewTasks)) : EMPTY_VALUE,
+        detail: reviewAvailable
+          ? (reviewPartial ? "Partial workflow data; check Project Progress below." : "Open the review stage in Project Progress below.")
+          : workflowStatus === "error" ? "Workflow is temporarily unavailable" : connectionDetail(workflowStatus === "waiting" ? "loading" : workflowStatus, projectConfigured),
         progress: null,
         tone: "green", icon: "tasks",
       },
