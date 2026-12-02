@@ -169,10 +169,19 @@ test('client pages stay inside main, role navigation is preserved, search works 
 
 test('Hubstaff hours and cost budgets remain visible independently of AI credits',async({page},info)=>{
   await fixture(page);await page.goto('/?view=dashboard&role=client_viewer');
-  // The restored fourth card must show an actual zero, not a missing value.
-  await expect(page.getByText('Hours Remaining',{exact:true}).first()).toBeVisible();
+  const overview=page.getByRole('region',{name:'Account overview'});
+  await expect(overview.locator('article')).toHaveCount(3);
+  await expect(overview.getByText('Hours Remaining',{exact:true})).toHaveCount(1);
+  await expect(overview.locator('article').filter({hasText:'Hours Remaining'})).toContainText('0');
+  await expect(overview.locator('article').filter({hasText:'Awaiting Client Review'})).toContainText('5');
+  await expect(page.getByText('This Month at a Glance',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Hours Used This Month',{exact:true})).toHaveCount(1);
+  await expect(page.getByText('5 tasks are awaiting client review.',{exact:true})).toHaveCount(0);
   await expect(page.getByText('20 of 20 hrs used / 20 hr monthly limit',{exact:true})).toBeVisible();
+  await page.goto('/?view=time&role=client_viewer');
+  await expect(page.getByText('This Month at a Glance',{exact:true})).toBeVisible();
   await expect(page.getByText('100%',{exact:true})).toBeVisible();
+  await page.goto('/?view=dashboard&role=client_viewer');
   await page.route('**/api/hubstaff',route=>route.fulfill({json:{configured:true,project:{name:'Fixture Project',url:'https://example.com'},
     hours:{used:20,limit:null,remaining:null},costBudget:{limit:100,spent:20,remaining:80,currency:'USD',recurrence:'monthly',remainingHours:4,remainingMinutes:240},
     source:{monthStart:'2026-11-01',monthEnd:'2026-11-17',timeZone:'Asia/Manila',fetchedAt:new Date().toISOString()}}}));
