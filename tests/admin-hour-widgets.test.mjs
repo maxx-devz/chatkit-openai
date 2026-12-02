@@ -192,3 +192,83 @@ test("admin hour evidence includes requested contributors", async () => {
   assert.equal(evidence.rows[0].byPerson[0].hours, 3);
   assert.equal(evidence.rows[0].peopleStatus, "complete");
 });
+
+
+test(
+  "weekday sample data does not trigger Hubstaff reads",
+  async () => {
+    const db = {
+      query: async () => {
+        throw new Error(
+          "Sample data must not access Hubstaff"
+        );
+      },
+    };
+
+    const result = await loadAdminHourEvidence(
+      db,
+      {
+        query:
+          "@Line chart Create a weekly chart " +
+          "using the following sample data: " +
+          "Monday 8 hours, Tuesday 6 hours, " +
+          "Wednesday 7 hours, Thursday 5 hours, " +
+          "Friday 8 hours.",
+        now,
+      }
+    );
+
+    assert.equal(result, null);
+  }
+);
+
+
+test(
+  "person-level hours are displayed without inventing assignments",
+  () => {
+    const evidence = hourEvidence();
+
+    evidence.requestedMetrics = {
+      tracked: true,
+      remaining: false,
+      people: true,
+      assignments: true,
+    };
+
+    evidence.rows[0].byPerson = [
+      {
+        person: "Fixture Member",
+        nameVerified: true,
+        trackedSeconds: 10800,
+        hours: 3,
+      },
+    ];
+
+    evidence.rows[0].peopleStatus = "complete";
+
+    evidence.rows[1].byPerson = [];
+    evidence.rows[1].peopleStatus = "complete";
+
+    const output = buildAdminHourWidget(
+      evidence,
+      "line"
+    );
+
+    assert.equal(validOutput(output), true);
+    assert.equal(output.needsData, false);
+    assert.equal(output.reportStatus, "partial");
+
+    assert.ok(
+      output.content.sections.some(
+        section =>
+          section.body.includes("Fixture Member")
+      )
+    );
+
+    assert.ok(
+      output.content.charts.some(
+        chart => chart.type === "line"
+      )
+    );
+  }
+);

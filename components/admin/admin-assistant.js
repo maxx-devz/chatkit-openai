@@ -7,7 +7,9 @@ import aocIcon from "@/aoc-icon.png";
 import styles from "./admin-assistant.module.css";
 import { openaiIssue, providerBillingUrl } from "@/lib/openai-issues";
 import AdminAssistantComposer, {WidgetText} from "./admin-assistant-composer";
-import AdminAssistantDashboard from "./admin-assistant-dashboard";
+import AdminAssistantDashboard, {
+  AdminOutputCard,
+} from "./admin-assistant-dashboard";
 import {validOutput} from "@/lib/assistant-output-format";
 import {widgetById} from "@/lib/admin-assistant-widgets";
 import {normalizeAdminDashboardView} from "@/lib/admin-dashboard-view";
@@ -21,9 +23,28 @@ const STARTERS = [
 const HISTORY_STORAGE_KEY = "aoc-admin-assistant-history-v1";
 const MAX_HISTORY_SESSIONS = 30;
 const MAX_HISTORY_MESSAGES = 40;
-function widgetConfirmation(text) {
-  return text.replace(/^Your widget is ready (?:in the dashboard )?above[.]/, "Your widget is ready in the dashboard below.")
-    .replace(/^Your verified project-hours widget is ready above[.]/, "Your verified project-hours widget is ready below.");
+function widgetConfirmation(text = "") {
+  return text
+    .replace(
+      /^Your widget is ready (?:in the dashboard )?(?:above|below)\./i,
+      "Your generated output is ready to view."
+    )
+    .replace(
+      /^Your verified project-hours widget is ready (?:above|below)\./i,
+      "Your project-hours report is ready to view."
+    )
+    .replace(
+      "See the widget below for details.",
+      "Open the report card for details."
+    )
+    .replace(
+      "See the widget below.",
+      "Open the preview for details."
+    )
+    .replace(
+      "See the notice below",
+      "Open the preview"
+    );
 }
 
 const PAUSED_RESPONSE_MESSAGE =
@@ -151,11 +172,34 @@ function completedRequestHistory(messages) {
       continue;
     }
 
-    if(validOutput(assistantMessage.dashboard)){
-      const saved=assistantMessage.dashboard;
-      const reference="\nSaved widget in this conversation: "+JSON.stringify({title:saved.title,kind:saved.kind,location:"below_chat",saved:true,status:saved.needsData?"needs_data":"ready"})+". Closing or minimizing it does not delete it.";
-      assistantContent=widgetConfirmation(assistantContent).slice(0,12000-reference.length)+reference;
-    }
+if (validOutput(assistantMessage.dashboard)) {
+  const saved = assistantMessage.dashboard;
+
+  const reference =
+    "\nSaved widget in this conversation: " +
+    JSON.stringify({
+      title: saved.title,
+      kind: saved.kind,
+
+      location: "generated_files_sidebar",
+
+      saved: true,
+
+      status: saved.needsData
+        ? "needs_data"
+        : saved.reportStatus === "partial"
+          ? "partial"
+          : "ready",
+    }) +
+    ". Open it using the generated output card " +
+    "in the message or the Generated files sidebar. " +
+    "Closing the preview does not delete it.";
+
+  assistantContent =
+    widgetConfirmation(assistantContent)
+      .slice(0, 12000 - reference.length) +
+    reference;
+}
     history.push(
       { role: "user", content: userContent },
       { role: "assistant", content: assistantContent },
@@ -234,7 +278,16 @@ function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
         <span className={styles.messageAuthor}>{isUser ? "You" : "AOC Admin Assistant"}</span>
         {message.content || message.pending ? <p>{isUser?<WidgetText text={shownContent}/>:shownContent || "Thinking..."}</p> : null}
         {isUser&&message.attachments?.length>0&&<ul aria-label="Message attachments">{message.attachments.map((file,i)=><li key={i}>{file.name}</li>)}</ul>}
-        {!isUser&&validOutput(message.dashboard)&&!message.pending&&!message.errorMessage&&<button type="button" className={styles.openWidget} onClick={()=>onOpenWidget?.(message.dashboard.id)}>View preview below <span aria-hidden="true">↓</span></button>}
+        {!isUser &&
+  validOutput(message.dashboard) &&
+  !message.pending &&
+  !message.paused &&
+  !message.errorMessage && (
+    <AdminOutputCard
+      output={message.dashboard}
+      onOpen={onOpenWidget}
+    />
+  )}
         {message.errorMessage ? <p role="alert">{message.errorMessage}</p> : null}
         {issue?.billing ? <a href={providerBillingUrl(provider)} target="_blank" rel="noreferrer">Open {provider === "openrouter" ? "OpenRouter credits" : "OpenAI billing"}</a> : null}
         {canRetry ? (
@@ -348,14 +401,7 @@ export default function AdminAssistant({ clients }) {
     return () => { active = false; window.removeEventListener("aoc:provider-settings-changed", refresh); };
   }, []);
 
-  function saveDashboardView(view) {
-    const normalized=normalizeAdminDashboardView(view);
-    if(!normalized)return;
-    setSessions(current=>{
-      const updated=current.map(session=>session.id===activeSessionId?{...session,dashboardView:normalized}:session);
-      persistHistory(updated);return updated;
-    });
-  }
+
 
   function chooseClient(value) {
     if (value === clientSlug) return;
@@ -569,7 +615,6 @@ export default function AdminAssistant({ clients }) {
       .then(async (response) => {
         let receivedText = "";
         let receivedDashboard = false;
-        let receivedOutputId = "";
         let needsWidgetData = false;
         await readJsonLines(response, (event) => {
           if (activeRequestRef.current?.id !== requestId) return;
@@ -581,21 +626,50 @@ export default function AdminAssistant({ clients }) {
                 : message
             )));
           }
-          if(event.type==="dashboard"&&validOutput(event.output)){
-            receivedDashboard=true;receivedOutputId=event.output.id;needsWidgetData=event.output.needsData===true;
-            setMessages(current=>current.map(message=>message.id===assistantMessageId?{...message,dashboard:event.output}:message));
-          }
+          if (
+              event.type === "dashboard" &&
+              validOutput(event.output)
+            ) {
+              receivedDashboard = true;
+              needsWidgetData = event.output.needsData === true;
+
+              setMessages(current =>
+                current.map(message =>
+                  message.id === assistantMessageId
+                    ? {
+                        ...message,
+                        dashboard: event.output,
+                      }
+                    : message
+                )
+              );
+            }
           if (event.type === "error") {
             throw Object.assign(new Error(event.message || "The response stream failed."), { code: event.code });
           }
-          if (event.type === "done") {
-            if(receivedOutputId)requestAnimationFrame(()=>dashboardRef.current?.open(receivedOutputId));
-            setMessages((current) => current.map((message) => (
-              message.id === assistantMessageId
-                ? { ...message, content: receivedText || (receivedDashboard ? needsWidgetData ? "More data is needed. See the widget below." : "Your widget is ready in the dashboard below." : "No response returned."), pending: false }
-                : message
-            )));
+if (event.type === "done") {
+  setMessages(current =>
+    current.map(message =>
+      message.id === assistantMessageId
+        ? {
+            ...message,
+
+            content: receivedText
+              ? receivedDashboard
+                ? widgetConfirmation(receivedText)
+                : receivedText
+              : receivedDashboard
+                ? needsWidgetData
+                  ? "More data is needed. Open the preview for details."
+                  : "Your generated output is ready to view."
+                : "No response returned.",
+
+            pending: false,
           }
+        : message
+    )
+  );
+}
         });
       })
       .catch((requestError) => {
@@ -764,18 +838,48 @@ export default function AdminAssistant({ clients }) {
               key={message.id}
               message={message}
               onRetry={retryMessage}
-              onOpenWidget={id=>dashboardRef.current?.open(id)}
+              onOpenWidget={(id, trigger) =>
+  dashboardRef.current?.open(id, trigger)
+}
               provider={provider}
             />
           ))}
         </div>
 
-        {error ? <p className={styles.error} role="alert">{error}</p> : null}
+          {error ? (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          ) : null}
 
-        {historyReady ? <AdminAssistantComposer key={activeSessionId} value={input} onChange={setInput} onSend={sendMessage} busy={busy} provider={provider}/> : <p role="status">Loading your admin workspace...</p>}
-        <p className={styles.privacyNote}>Private admin session · Responses are not saved to a client workspace.</p>
-        <AdminAssistantDashboard ref={dashboardRef} key={activeSessionId+"-dashboard"} messages={messages} view={sessions.find(session=>session.id===activeSessionId)?.dashboardView} onViewChange={saveDashboardView}/>
+          {historyReady ? (
+            <AdminAssistantComposer
+              key={activeSessionId}
+              value={input}
+              onChange={setInput}
+              onSend={sendMessage}
+              busy={busy}
+              provider={provider}
+            />
+          ) : (
+            <p role="status">
+              Loading your admin workspace...
+            </p>
+          )}
+
+          <p className={styles.privacyNote}>
+            Private admin session · Responses are not
+            saved to a client workspace.
+          </p>
+
         </div>
+
+        <AdminAssistantDashboard
+          ref={dashboardRef}
+          key={activeSessionId + "-dashboard"}
+          messages={messages}
+        />
+
       </div>
     </section>
   );

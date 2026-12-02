@@ -1,17 +1,548 @@
-.workspace{margin:16px 0;padding:15px;border:1px solid #cbe3f9;border-radius:14px;background:linear-gradient(140deg,#f2f9ff,#f8fcff);min-width:0}
-.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-.heading span{font-size:8px;font-weight:800;letter-spacing:.13em;color:#327db5}.heading h3{margin:4px 0 0;font-size:16px;color:#204264}
-.heading select{max-width:200px;min-height:34px;font:inherit;font-size:11px;padding:5px 8px;border:1px solid #c0d9f0;border-radius:7px;background:#fff;color:#2b5c8d}
-.grid{display:grid;gap:12px}.block{min-width:0;border:1px solid #d0e1f0;border-radius:12px;overflow:hidden;background:#fff}
-.block header,.dialog header{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 13px;background:#f6faff;border-bottom:1px solid #e1edf7}
-.identity{display:flex;align-items:center;gap:8px;min-width:0}.identity>svg{width:18px;height:18px;color:#267abe;flex-shrink:0}.identity h4{margin:0;font-size:13px;line-height:1.5;color:#234b72;overflow-wrap:anywhere}
-.controls{display:flex;gap:4px;flex-shrink:0}.controls button{display:grid;place-items:center;width:28px;height:28px;padding:5px;border:1px solid #d2e1ef;border-radius:6px;background:#fff;color:#2f669a;font:inherit;font-size:17px;cursor:pointer}
-.controls svg{width:15px;height:15px}.controls button:hover{background:#e7f2ff}.controls button:focus-visible,.heading select:focus-visible{outline:3px solid #1267b3;outline-offset:2px}
-.body{min-width:0;padding:16px}.hint{font-size:11px;color:#688098;line-height:1.6}.body iframe{display:block;width:100%;height:420px;border:1px solid #dae7f2;border-radius:8px;background:#fff}
-.dialog{width:min(1440px,calc(100vw - 32px));max-width:calc(100vw - 32px);height:calc(100dvh - 36px);max-height:calc(100dvh - 36px);padding:0;border:1px solid #bcd8ef;border-radius:14px;background:#fff;overflow:auto;box-shadow:0 20px 80px #142f4d44}
-.dialog::backdrop{background:#1231519c;backdrop-filter:blur(3px)}.dialog header{position:sticky;top:0;z-index:1}.dialog iframe{height:calc(100dvh - 190px)}
-@media(max-width:520px){.workspace{padding:10px}.heading{align-items:flex-start;flex-direction:column}.heading select{max-width:100%;width:100%}.body{padding:11px}.dialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px)}}
+/* =========================================
+   GENERATED FILES SIDEBAR
+========================================= */
 
-.dataNotice{margin-left:6px;padding:3px 7px;border-radius:12px;background:#fff3d9;color:#835b17;font-size:9px;white-space:nowrap}
+.workspace {
+      grid-area: files;
+      align-self: start;
+      min-width: 0;
+      padding: 20px 0 0 14px;
+      border-left: 1px solid #e7eef5;
+}
 
-.block{scroll-margin-block:24px}.block:focus-visible{outline:2px solid #1765ca;outline-offset:3px}.closedPreview{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;color:#6b8197;font-size:11px}.closedPreview button{border:1px solid #bfd8ef;border-radius:8px;padding:7px 10px;background:#f3f8ff;color:#1766b1;font:inherit;font-size:11px;cursor:pointer}.closedPreview button:focus-visible{outline:2px solid #1765ca;outline-offset:2px}@media(max-width:520px){.closedPreview{align-items:flex-start;flex-direction:column}}
+.libraryHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+}
+
+.libraryHeading {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+}
+
+.libraryHeading svg {
+      width: 17px;
+      height: 17px;
+      color: #55758f;
+      flex-shrink: 0;
+}
+
+.libraryHeading h3 {
+      margin: 0;
+      color: #29435d;
+      font-size: 13px;
+      font-weight: 750;
+      letter-spacing: -0.2px;
+}
+
+.fileCount {
+      display: grid;
+      min-width: 23px;
+      height: 23px;
+      padding: 0 5px;
+      place-items: center;
+      border-radius: 7px;
+      background: #edf3f8;
+      color: #557089;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+}
+
+.libraryDescription {
+      margin: 7px 0 15px;
+      color: #8595a5;
+      font-size: 11px;
+}
+
+.fileList {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: min(55vh, 540px);
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 3px 3px 5px;
+}
+
+/* =========================================
+   REUSABLE GENERATED OUTPUT CARD
+========================================= */
+
+.fileCard {
+      display: grid;
+      grid-template-columns: 37px minmax(0, 1fr) 23px;
+      align-items: center;
+      gap: 10px;
+
+      width: 100%;
+      min-width: 0;
+      padding: 12px;
+
+      border: 1px solid #dce7f1;
+      border-radius: 12px;
+      background: #ffffff;
+
+      color: #29435d;
+      font: inherit;
+      text-align: left;
+
+      cursor: pointer;
+
+      transition:
+            background 160ms ease,
+            border-color 160ms ease,
+            box-shadow 160ms ease,
+            transform 160ms ease;
+}
+
+.fileCard:hover {
+      border-color: #a8cdef;
+      background: #f7fbff;
+      box-shadow: 0 4px 13px rgba(37, 100, 160, 0.08);
+}
+
+.fileCard:active {
+      transform: translateY(1px);
+}
+
+.fileCard:focus-visible {
+      outline: 2px solid #1765b2;
+      outline-offset: 2px;
+}
+
+.chatCard {
+      max-width: 400px;
+      margin-top: 12px;
+}
+
+.sidebarCard {
+      grid-template-columns: 30px minmax(0, 1fr) 14px;
+      gap: 8px;
+      padding: 9px;
+      border-radius: 9px;
+}
+
+.fileIcon {
+      display: grid;
+      place-items: center;
+
+      width: 37px;
+      height: 42px;
+
+      border: 1px solid #d6e8fa;
+      border-radius: 9px;
+
+      background: #edf5ff;
+      color: #246cb3;
+      flex-shrink: 0;
+}
+
+.fileIcon[data-tone="design"] {
+      border-color: #f0e0c4;
+      background: #fff6e8;
+      color: #a16d21;
+}
+
+.fileIcon svg {
+      width: 20px;
+      height: 20px;
+}
+
+.sidebarCard .fileIcon {
+      width: 30px;
+      height: 34px;
+      border-radius: 7px;
+}
+
+.sidebarCard .fileIcon svg {
+      width: 16px;
+      height: 16px;
+}
+
+.fileInformation {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 4px;
+}
+
+.fileTitle {
+      display: -webkit-box;
+      overflow: hidden;
+
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+
+      color: #294b6b;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+}
+
+.sidebarCard .fileTitle {
+      font-size: 11px;
+}
+
+.fileMeta {
+      display: block;
+      color: #8293a5;
+      font-size: 10px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+}
+
+.cardAction {
+      color: #1765b2;
+      font-size: 10px;
+      font-weight: 700;
+      margin-top: 3px;
+}
+
+.openIcon {
+      display: grid;
+      place-items: center;
+
+      width: 23px;
+      height: 23px;
+
+      border-radius: 6px;
+      background: #f0f6fc;
+      color: #4378ab;
+}
+
+.openIcon svg {
+      width: 15px;
+      height: 15px;
+}
+
+.sidebarCard .openIcon {
+      width: 14px;
+      height: 20px;
+      background: transparent;
+}
+
+.sidebarCard .openIcon svg {
+      width: 13px;
+      height: 13px;
+}
+
+.dataNotice {
+      align-self: flex-start;
+      padding: 3px 6px;
+      border-radius: 5px;
+      background: #fff2d9;
+      color: #8c621f;
+      font-size: 9px;
+      font-weight: 650;
+}
+
+.libraryFooter {
+      margin: 14px 0 0;
+      color: #95a2af;
+      font-size: 10px;
+      line-height: 1.5;
+}
+
+/* =========================================
+   EMPTY SIDEBAR
+========================================= */
+
+.emptyState {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+
+      padding: 23px 10px;
+
+      border: 1px dashed #dce5ee;
+      border-radius: 10px;
+
+      text-align: center;
+}
+
+.emptyIcon {
+      display: grid;
+      place-items: center;
+
+      width: 40px;
+      height: 40px;
+      margin-bottom: 12px;
+
+      border-radius: 12px;
+      background: #f0f5fa;
+      color: #829bb3;
+}
+
+.emptyIcon svg {
+      width: 21px;
+      height: 21px;
+}
+
+.emptyState strong {
+      font-size: 11px;
+      color: #607890;
+}
+
+.emptyState p {
+      margin: 6px 0 0;
+      font-size: 10px;
+      line-height: 1.6;
+      color: #8c9aaa;
+}
+
+/* =========================================
+   WIDE-SCREEN PREVIEW MODAL
+========================================= */
+
+.dialog {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+
+      width: min(1500px, calc(100vw - 48px));
+      max-width: calc(100vw - 48px);
+
+      height: calc(100dvh - 48px);
+      max-height: calc(100dvh - 48px);
+
+      padding: 0;
+
+      border: 1px solid #d8e4ef;
+      border-radius: 17px;
+
+      background: #ffffff;
+      color: #253e57;
+
+      overflow: hidden;
+      box-sizing: border-box;
+
+      box-shadow: 0 24px 90px rgba(13, 35, 60, 0.26);
+}
+
+.dialog[open] {
+      display: flex;
+      flex-direction: column;
+}
+
+.dialog::backdrop {
+      background: rgba(15, 29, 45, 0.58);
+      backdrop-filter: blur(4px);
+}
+
+.dialogHeader {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+
+      flex-shrink: 0;
+      min-height: 68px;
+
+      padding: 12px 20px;
+      gap: 16px;
+
+      border-bottom: 1px solid #e5edf4;
+      background: #ffffff;
+}
+
+.dialogIdentity {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      gap: 12px;
+}
+
+.dialogTitle {
+      min-width: 0;
+}
+
+.dialogTitle > span {
+      display: block;
+      margin-bottom: 3px;
+
+      color: #8295a8;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+}
+
+.dialogTitle h2 {
+      margin: 0;
+      color: #233e59;
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+}
+
+.closeButton {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+
+      min-height: 35px;
+      padding: 8px 13px;
+
+      border: 1px solid #dce5ee;
+      border-radius: 8px;
+
+      background: #f7f9fc;
+      color: #45617b;
+
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+
+      cursor: pointer;
+      flex-shrink: 0;
+}
+
+.closeButton:hover {
+      background: #edf3f8;
+      color: #1f4264;
+}
+
+.closeButton:focus-visible {
+      outline: 2px solid #1765b2;
+      outline-offset: 3px;
+}
+
+.closeButton svg {
+      width: 16px;
+      height: 16px;
+}
+
+.dialogBody {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+
+      overflow: auto;
+      overscroll-behavior: contain;
+
+      padding: 24px;
+      background: #f8fafc;
+}
+
+.dialogBody[data-kind="html"] {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: #f1f4f8;
+}
+
+.previewHint {
+      margin: 0;
+      color: #798d9e;
+      font-size: 11px;
+      line-height: 1.5;
+}
+
+.previewFrame {
+      flex: 1;
+      display: block;
+
+      width: 100%;
+      min-height: 300px;
+
+      border: 1px solid #d9e3ed;
+      border-radius: 10px;
+
+      background: #ffffff;
+}
+
+/* =========================================
+   RESPONSIVE LAYOUT
+========================================= */
+
+@container admin-assistant (max-width: 880px) {
+      .workspace {
+            padding: 12px 0;
+            border-left: 0;
+            border-bottom: 1px solid #e7eef5;
+      }
+
+      .libraryDescription {
+            margin-bottom: 10px;
+      }
+
+      .fileList {
+            flex-direction: row;
+            max-height: none;
+            overflow-x: auto;
+            padding-bottom: 8px;
+      }
+
+      .sidebarCard {
+            flex: 0 0 205px;
+            max-width: 205px;
+      }
+
+      .emptyState {
+            padding: 12px;
+      }
+
+      .emptyIcon {
+            display: none;
+      }
+
+      .libraryFooter {
+            display: none;
+      }
+}
+
+@media (max-width: 600px) {
+      .dialog {
+            width: calc(100vw - 12px);
+            max-width: calc(100vw - 12px);
+
+            height: calc(100dvh - 12px);
+            max-height: calc(100dvh - 12px);
+
+            border-radius: 12px;
+      }
+
+      .dialogHeader {
+            padding: 12px;
+            gap: 8px;
+      }
+
+      .dialogTitle h2 {
+            font-size: 13px;
+      }
+
+      .dialogBody {
+            padding: 12px;
+      }
+
+      .closeButton {
+            width: 35px;
+            padding: 7px;
+      }
+
+      .closeButton span {
+            display: none;
+      }
+
+      .dialogIdentity .fileIcon {
+            width: 30px;
+            height: 34px;
+      }
+}
+
+@media (prefers-reduced-motion: reduce) {
+      .fileCard {
+            transition: none;
+      }
+
+      .fileCard:active {
+            transform: none;
+      }
+}

@@ -135,3 +135,174 @@ test("read-tool continuation uses returned facts, withholds speculation and reco
  assert.notEqual(f.state.usage[0][2].requestId,f.state.usage[1][2].requestId);
  }finally{f.cleanup();}
 });
+test(
+  "final model round retains visualization but disables further source reads",
+  async () => {
+    const reads = [];
+
+    const makeRead = (id, operation) => ({
+      id,
+      call_id: id,
+      type: "function_call",
+      name: "read_portal_client",
+      arguments: JSON.stringify({
+        operation,
+        clientSlug: "alpha",
+        offset: 0,
+      }),
+    });
+
+    const firstRead = makeRead(
+      "fixture-read-1",
+      "profile"
+    );
+
+    const secondRead = makeRead(
+      "fixture-read-2",
+      "tasks"
+    );
+
+    const finalVisual = {
+      id: "fixture-final-chart",
+      call_id: "fixture-final-chart",
+      type: "function_call",
+      name: ADMIN_VISUAL_TOOL,
+      arguments: JSON.stringify(value),
+    };
+
+    const makeTurn = item => [
+      {
+        type: "response.completed",
+        response: {
+          output: [item],
+          usage: {
+            input_tokens: 20,
+            output_tokens: 10,
+          },
+        },
+      },
+    ];
+
+    const f = await fixture({
+      retrieval: {
+        enabled: true,
+        target: "alpha",
+        website: null,
+        context: null,
+
+        read: async command => {
+          reads.push(command);
+
+          return {
+            available: true,
+            clientSlug: "alpha",
+          };
+        },
+      },
+
+      turns: [
+        makeTurn(firstRead),
+        makeTurn(secondRead),
+        makeTurn(finalVisual),
+      ],
+    });
+
+    try {
+      const response = await f.route.POST(
+        request({
+          messages: [
+            {
+              role: "user",
+              content:
+                "@Pie chart Show verified project information",
+            },
+          ],
+          clientSlug: "alpha",
+          widgetType: "pie",
+        })
+      );
+
+      const events = (
+        await response.text()
+      )
+        .trim()
+        .split("\n")
+        .map(JSON.parse);
+
+      assert.equal(f.state.calls.length, 3);
+      assert.equal(reads.length, 2);
+
+      const finalTools =
+        f.state.calls[2].tools || [];
+
+      assert.ok(
+        !finalTools.some(
+          tool => tool.name === "read_portal_client"
+        )
+      );
+
+      assert.ok(
+        finalTools.some(
+          tool => tool.name === ADMIN_VISUAL_TOOL
+        )
+      );
+
+      assert.ok(
+        events.some(
+          event => event.type === "dashboard"
+        )
+      );
+
+      assert.equal(events.at(-1).type, "done");
+
+    } finally {
+      f.cleanup();
+    }
+  }
+);
+
+
+test(
+  "sample report follow-ups do not invent real contributors",
+  async () => {
+    const f = await fixture();
+
+    try {
+      const response = await f.route.POST(
+        request({
+          messages: [
+            {
+              role: "user",
+              content:
+                "@Line chart Use sample data: Monday 8 hours.",
+            },
+            {
+              role: "assistant",
+              content:
+                "Your report is ready to view.\n" +
+                "Saved widget in this conversation: " +
+                '{"title":"Weekly sample chart"}',
+            },
+            {
+              role: "user",
+              content:
+                "Include who used those hours in the report",
+            },
+          ],
+        })
+      );
+
+      const text = await response.text();
+
+      assert.match(text, /sample data/i);
+
+      assert.equal(
+        f.state.calls.length,
+        0
+      );
+
+    } finally {
+      f.cleanup();
+    }
+  }
+);
