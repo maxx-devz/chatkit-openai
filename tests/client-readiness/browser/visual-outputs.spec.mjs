@@ -11,8 +11,10 @@ const report={version:1,id:reportId,title:"Monthly work report",kind:"report",cr
     {type:"donut",title:"Work distribution",labels:["SEO","Development"],series:[{name:"Hours",values:[0,12.5],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"}
   ]}};
 const html={version:1,id:htmlId,title:"Store landing page design",kind:"html",createdAt:"2026-12-01T00:05:00Z",content:{html:'<style>body{font-family:system-ui;background:#eff6ff;padding:28px}h1{color:#1765ca}.hero{padding:30px;border:1px solid #c3dafa;border-radius:14px;background:white}</style><section class="hero"><h1>Your next great round</h1><p>Static store design preview.</p><button disabled>Shop the collection</button></section><script>document.body.dataset.executed="yes"</script><img src="https://outside.invalid/track.png">'}};
-async function fixture(page,{empty=false}={}) {
-  const state={items:empty?[]:[report],hidden:[],replies:0,egress:0,delayReport:false};
+async function fixture(page,{empty=false,holdReport=false}={}) {
+  let releaseReport=()=>{};
+  const reportGate=holdReport?new Promise(resolve=>{releaseReport=resolve;}):null;
+  const state={items:empty?[]:[report],hidden:[],replies:0,egress:0,delayReport:false,releaseReport};
   await page.route("https://outside.invalid/**",route=>{state.egress++;return route.abort();});
   await page.route("https://cdn.platform.openai.com/**",route=>route.fulfill({contentType:"application/javascript",body:
     'if(!customElements.get("openai-chatkit"))customElements.define("openai-chatkit",class extends HTMLElement{setOptions(options){this.options=options;if(!this.querySelector("textarea")){this.innerHTML=\'<div role="region" aria-label="Connected assistant"><label>Your message<textarea></textarea></label><button>Complete fixture response</button></div>\';this.querySelector("button").onclick=()=>{this.dispatchEvent(new CustomEvent("chatkit.response.start"));this.dispatchEvent(new CustomEvent("chatkit.response.end"));};}if(!this.announced){this.announced=true;setTimeout(()=>this.dispatchEvent(new CustomEvent("chatkit.ready")),100);}}async setThreadId(threadId){this.dispatchEvent(new CustomEvent("chatkit.thread.change",{detail:{threadId}}));}});'}));
@@ -25,6 +27,7 @@ async function fixture(page,{empty=false}={}) {
       const id=url.searchParams.get("id");
       if(id){
         const output=[...state.items,...state.hidden].find(item=>item.id===id);
+        if(reportGate&&id===reportId)await reportGate;
         if(state.delayReport&&id===reportId)await new Promise(resolve=>setTimeout(resolve,1500));
         return output?route.fulfill({json:{output}}):route.fulfill({status:404,json:{error:"Unavailable"}});
       }
@@ -170,5 +173,72 @@ test("only four blocks open together and older blocks remain recoverable without
   await page.getByLabel("Open saved block").selectOption(reportId);
   await expect(page.locator('article[data-output-id="'+reportId+'"]')).toBeVisible();
   await expect(page.locator("article[data-output-id]")).toHaveCount(4);
+  expect(state.replies).toBe(0);
+});
+
+
+test("a single saved block loads at full width with a reduced-motion-aware skeleton",async({page})=>{
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  const state=await fixture(page,{holdReport:true});
+  const card=page.locator('article[data-output-id="'+reportId+'"]');
+  const loading=card.locator("[data-output-loading]");
+  try {
+    await expect(loading).toHaveAttribute("role","status");
+    await expect(loading).toContainText("Preparing your saved block...");
+    expect(await card.evaluate(el=>{
+      const grid=el.parentElement,style=getComputedStyle(grid);
+      return Math.abs(el.getBoundingClientRect().width-(grid.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)));
+    })).toBeLessThan(2);
+    const shape=loading.locator('[aria-hidden="true"] > span').first();
+    expect(await shape.evaluate(el=>getComputedStyle(el,"::after").animationName)).not.toBe("none");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    expect(await shape.evaluate(el=>getComputedStyle(el,"::after").animationName)).toBe("none");
+  } finally {state.releaseReport();}
+  await expect(loading).toHaveCount(0);
+  await expect(card.getByRole("img")).toHaveCount(3);
+  expect(state.replies).toBe(0);
+});
+
+test("unused new-chat space and opt-in page-scroll mode allow normal document scrolling",async({page},info)=>{
+  const state=await fixture(page,{empty:true});
+  await page.getByRole("button",{name:"Start a new conversation"}).click();
+  await page.evaluate(()=>{
+    const before=document.createElement("div"),after=document.createElement("div");
+    for(const el of [before,after]){el.style.height="1200px";el.setAttribute("aria-hidden","true");}
+    document.body.prepend(before);document.body.append(after);
+    document.getElementById("assistant-chat").parentElement.style.setProperty("--assistant-panel-height","950px");
+  });
+  const toggle=page.getByRole("button",{name:"Scroll page",exact:true});
+  const frame=page.locator("[data-chat-frame]");
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed","false");
+  async function wheelBothWays(target){
+    await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    const box=await target.boundingBox(),height=await page.evaluate(()=>innerHeight);
+    const x=box.x+box.width/2,y=Math.max(30,Math.min(height-160,box.y+box.height/2));
+    await page.mouse.move(x,y);
+    const start=await page.evaluate(()=>scrollY);
+    await page.mouse.wheel(0,100);
+    await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(start);
+    const lower=await page.evaluate(()=>scrollY);
+    await page.mouse.wheel(0,-100);
+    await expect.poll(()=>page.evaluate(()=>scrollY)).toBeLessThan(lower);
+  }
+  if(info.project.name==="desktop"){
+    const empty=page.locator("[data-chat-empty-scroll-space]");
+    await expect(empty).toBeVisible();
+    await wheelBothWays(empty);
+  }
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed","true");
+  await expect(frame).toHaveAttribute("inert","");
+  const resume=page.getByRole("button",{name:"Resume chat",exact:true});
+  await expect(resume).toBeVisible();
+  await wheelBothWays(resume);
+  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-pressed","false");
+  await expect(frame).not.toHaveAttribute("inert","");
+  await expect(resume).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"Connected assistant"})).toBeVisible();
   expect(state.replies).toBe(0);
 });
