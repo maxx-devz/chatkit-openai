@@ -19,6 +19,7 @@ import {
 } from "@/lib/assistant-output-format";
 
 import { WidgetIcon } from "./admin-assistant-composer";
+import { renderAdminReportDocument, adminLayoutBindings } from "@/lib/admin-report-layout";
 
 import styles from "./admin-assistant-dashboard.module.css";
 
@@ -35,6 +36,9 @@ function getOutputInfo(output) {
     };
   }
 
+  if (output.kind === "report" && adminLayoutBindings(output.content.layoutHtml,output.content)) {
+    return {label:"Custom report",icon:"dashboard",tone:"report"};
+  }
   const charts = output.content?.charts || [];
 
   if (charts.length > 1) {
@@ -215,6 +219,8 @@ function PreviewDialog({
 
   const titleId = `admin-preview-title-${output.id}`;
   const info = getOutputInfo(output);
+  const [showData,setShowData] = useState(false);
+  const customDocument = useMemo(()=>output.kind==="report"?renderAdminReportDocument(output.content):null,[output]);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -305,15 +311,26 @@ function PreviewDialog({
         </button>
       </header>
 
+      {customDocument && <div className={styles.presentationToolbar} role="group" aria-label="Report view">
+        <button type="button" aria-pressed={!showData} onClick={()=>setShowData(false)}>Custom view</button>
+        <button type="button" aria-pressed={showData} onClick={()=>setShowData(true)}>Data & charts</button>
+        <span>Saved data · No live requests from this preview</span>
+      </div>}
       <div
         className={styles.dialogBody}
-        data-kind={output.kind}
+        data-kind={customDocument&&!showData?"custom":output.kind}
       >
-        {output.kind === "report" ? (
+        {customDocument&&!showData ? (
+          <iframe className={styles.customReportFrame} sandbox="" referrerPolicy="no-referrer"
+            title={`${output.title} custom report`} srcDoc={isolatedDocument(customDocument)} />
+        ) : output.kind === "report" ? (
+          <>
+          {output.layoutStatus==="fallback"&&<p className={styles.previewHint}>The custom layout did not pass validation. The complete report is shown below.</p>}
           <Report
             content={output.content}
             outputId={`admin-modal-${output.id}`}
           />
+          </>
         ) : (
           <>
             <p className={styles.previewHint}>

@@ -125,3 +125,38 @@ test("a long completed plain reply is an explicit bounded excerpt on replay", ()
   assert.equal(history.length,2);assert.ok(history[1].content.length<=12000);
   assert.match(history[1].content,/excerpt truncated/);
 });
+
+
+test("automatic and explicitly selected charts accept sanitized, data-bound custom layouts", () => {
+  const tool=adminVisualTool();
+  assert.equal(tool.parameters.properties.layoutHtml.type,"string");
+  assert.equal(adminVisualTool("bar").parameters.properties.layoutHtml.type,"string");
+  const original=report();
+  const html='<style>.custom{display:grid;gap:12px}</style><main class="custom" onclick="alert(1)"><script>fetch("https://outside.invalid")</script><div id="aoc-chart-0"></div><div id="aoc-summary"></div><div id="aoc-metric-0"></div><img src="https://outside.invalid/image"><svg><script>alert(2)</script></svg></main>';
+  const output=parseAdminVisual({name:ADMIN_VISUAL_TOOL,arguments:JSON.stringify({...original.content,kind:"report",title:original.title,layoutHtml:html})},"bar");
+  assert.ok(output.content.layoutHtml);
+  assert.match(output.content.layoutHtml,/display:grid/);
+  assert.doesNotMatch(output.content.layoutHtml,/<script|onclick|outside.invalid|<svg/);
+  assert.deepEqual(output.content.charts,original.content.charts);
+  assert.match(adminOutputReference(output),/custom_html_css/);
+  const store=createAdminSavedOutputs([output]);
+  let text="",offset=0;
+  do{const page=store.read({operation:"read",query:output.id,offset});assert.equal(page.available,true);text+=page.content;offset=page.nextOffset;}while(offset!==null);
+  const saved=JSON.parse(text);
+  assert.match(saved.layoutHtml,/id="aoc-chart-0"/);
+  assert.deepEqual(saved.charts,original.content.charts);
+});
+
+test("invalid or incomplete custom HTML never prevents viewing a valid structured report",()=>{
+  const original=report();
+  for(const layoutHtml of [
+    '<main><div id="aoc-chart-0"></div></main>',
+    '<main><div id="aoc-summary"></div><div id="aoc-metric-0"></div><!-- <div id="aoc-chart-0"></div> --></main>',
+    '<main><div id="aoc-summary"></div><div id="aoc-metric-0"></div><div id="aoc-chart-0"></div><div id="aoc-chart-0"></div></main>',
+  ]){
+    const output=parseAdminVisual({name:ADMIN_VISUAL_TOOL,arguments:JSON.stringify({...original.content,kind:"report",title:original.title,layoutHtml})});
+    assert.equal(output.layoutStatus,"fallback");
+    assert.equal(output.content.layoutHtml,undefined);
+    assert.deepEqual(output.content.charts,original.content.charts);
+  }
+});
