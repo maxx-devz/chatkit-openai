@@ -109,7 +109,7 @@ a.reviewLink:focus-visible{outline:3px solid var(--review);outline-offset:3px}
 @container account-overview (max-width:540px){
  .summary{padding:14px;gap:12px;border-radius:14px}
  .layout{grid-template-columns:minmax(0,1fr);gap:10px}
- .summary[data-layout] .layout>article,.summary[data-layout] .utilization{grid-area:auto;grid-column:1/-1;min-width:0}
+ .summary[data-layout] .layout[data-money]>:is(.budget,.hours,.review,.estimate),.summary[data-layout] .utilization{grid-area:auto;grid-column:1/-1;min-width:0}
  .summary[data-layout="compact"] .layout>article{border:0;border-bottom:1px solid var(--edge)}
  .summary[data-layout="compact"] .utilization{border-top:0}
  .header{align-items:flex-start}
