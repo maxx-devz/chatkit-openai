@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readClientDashboardStyle,listClientDashboardStyles,saveClientDashboardStyle} from "../lib/client-dashboard-settings.js";
+import {readClientDashboardStyle,listClientDashboardStyles,saveClientDashboardStyle} from "../lib/client-dashboard-settings-repository.js";
 import {safeChangeValues,responseSavedValues} from "../lib/admin-change-policy.js";
 
 function mockPool({missing=false}={}){
