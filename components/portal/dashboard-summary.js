@@ -121,6 +121,8 @@ export default function DashboardSummary({layout:requested,model,preview=false})
       <div className={styles.layout} data-money={budget.kind==="money"?"true":"false"}>
         {layout==="compact"||layout==="classic"?<>
           <HoursCard hoursUsed={model.hoursUsed}/><BudgetCard model={model} layout={layout}/><ReviewCard review={model.review} preview={preview} layout={layout}/>
+        </>:layout==="bento"||layout==="action"?<>
+          <BudgetCard model={model} layout={layout}/><ReviewCard review={model.review} preview={preview} layout={layout}/><HoursCard hoursUsed={model.hoursUsed}/>
         </>:<>
           <BudgetCard model={model} layout={layout}/><HoursCard hoursUsed={model.hoursUsed}/><ReviewCard review={model.review} preview={preview} layout={layout}/>
         </>}
