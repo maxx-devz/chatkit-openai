@@ -29,11 +29,11 @@ test("website reader respects robots, registered host boundaries, failures and r
  assert.equal(failed.available,false);assert.ok(!failed.navigation);
 });
 let serial=0;
-async function fixture({question="Read the Alpha website header",selectedClient=null,stale=false}={}){
+async function fixture({question="Read the Alpha website header",selectedClient=null,stale=false,provider=null,messages=null}={}){
  const rows=[
  {id:"1",slug:"alpha",display_name:"Alpha",approved_website_url:root,hubstaff_project_url:"https://tasks.hubstaff.com/app/organizations/1/projects/10",portal_enabled:true,ai_enabled:true},
  {id:"2",slug:"beta",display_name:"Beta",approved_website_url:"https://beta.example/",hubstaff_project_url:"https://tasks.hubstaff.com/app/organizations/1/projects/20",portal_enabled:true,ai_enabled:true}];
- const state={queries:[],web:[],project:[]};
+ const state={queries:[],web:[],project:[],direct:[]};
  const db={query:async(sql,args=[])=>{
   state.queries.push({sql,args});
   if(!/^\s*SELECT/i.test(sql))throw Error("read-only");
@@ -62,7 +62,8 @@ async function fixture({question="Read the Alpha website header",selectedClient=
   return "from "+JSON.stringify(pathToFileURL(path.resolve("lib",spec.slice(2))).href)+";";
  });
  const imported=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
- const api=await imported.createAdminClientRetrieval(db,{admin:{id:"admin"},selectedClient,messages:[{role:"user",content:question}],now:new Date("2026-12-02T00:00:00Z"),
+ const api=await imported.createAdminClientRetrieval(db,{admin:{id:"admin"},selectedClient,provider,messages:messages||[{role:"user",content:question}],now:new Date("2026-12-02T00:00:00Z"),
+ directDailyRead:async(row,link,range)=>{state.direct.push({row,link,range});return {available:true,kind:"hubstaff_task_time",totalHours:2,byPerson:[{person:"Fixture tracker",hours:2}],byPersonDaily:[{person:"Fixture tracker",date:range.start,hours:2}],daily:[{date:range.start,hours:2}]};},
  websiteRead:async(url,options)=>{state.web.push({url,options});return parseAdminWebsite({...page(),url},url);}});
  delete globalThis[Symbol.for(key)];
  return {api,state};
@@ -144,4 +145,39 @@ test("an unselected client is not silently replaced and read loops stop with ver
 test("website source strings are redacted before serialization without corrupting structured data",()=>{
  const evidence=parseAdminWebsite(page(html.replace("Manual all-terrain chairs.","password: synthetic-password")) ,root);
  assert.ok(!JSON.stringify(evidence).includes("synthetic-password"));assert.ok(evidence.navigation.length);
+});
+
+test("direct admin task URL works without a registered client and does not inherit another client mapping",async()=>{
+ const url="https://tasks.hubstaff.com/app/organizations/1/projects/99/tasks/123";
+ const {api,state}=await fixture({question:"Hours by person on "+url,selectedClient:{slug:"alpha"},provider:{id:"openai"}});
+ assert.equal(api.target,"");assert.equal(api.context.directHubstaffTasks[0].url,url);
+ const report=await api.read({operation:"hubstaff_link",path:url,projectOperation:"daily_time",start:"2026-12-01",stop:"2026-12-02"});
+ assert.equal(report.available,true);assert.equal(report.taskId,"123");assert.equal(report.scope,"admin_task_link");assert.equal(report.totalHours,2);
+ assert.equal(state.direct[0].row.hubstaff_project_url,url.split("/tasks/")[0]);assert.equal(state.direct[0].row.hubstaff_tracking_project_id,null);
+ const next=await api.read({operation:"project",projectOperation:"task",taskId:"123"});
+ assert.equal(next.available,true);assert.equal(state.project[0].row.hubstaff_project_url,url.split("/tasks/")[0]);
+ assert.equal((await api.read({operation:"hubstaff_link",path:url,taskId:"999",projectOperation:"daily_time"})).available,false);
+ assert.equal((await api.read({operation:"hubstaff_link",path:url,clientSlug:"alpha",projectOperation:"task"})).available,false);
+ assert.equal(state.project.length,1);assert.equal(state.direct.length,1);
+});
+test("approved OpenAI connection and exact user references gate expanded direct reads",async()=>{
+ const url="https://tasks.hubstaff.com/app/organizations/1/projects/99/tasks/123";
+ for(const provider of [{id:"openrouter"},{id:"openai",baseURL:"https://elsewhere.invalid/v1"},null]){
+  const {api,state}=await fixture({question:"Read "+url,provider});
+  assert.equal((await api.read({operation:"hubstaff_link",path:url,projectOperation:"task"})).available,false);
+  assert.equal(state.project.length,0);
+ }
+ const {api,state}=await fixture({question:"Show a task",provider:{id:"openai"}});
+ assert.equal((await api.read({operation:"hubstaff_link",path:url,projectOperation:"task"})).available,false);
+ assert.equal(state.project.length,0);
+});
+test("registered task links keep exact client mapping and existing project-level reports",async()=>{
+ const url="https://tasks.hubstaff.com/app/organizations/1/projects/20/tasks/123";
+ const {api,state}=await fixture({question:"Read "+url,selectedClient:{slug:"alpha"},provider:{id:"openai"}});
+ assert.equal(api.target,"beta");
+ const direct=await api.read({operation:"hubstaff_link",path:url,projectOperation:"task"});
+ assert.equal(direct.clientSlug,"beta");
+ assert.equal(state.project[0].row.slug,"beta");
+ const report=await api.read({operation:"hours_report",scope:"all",start:"2026-12-01",stop:"2026-12-02"});
+ assert.equal(report.available,true);assert.equal(report.scope,"all");
 });

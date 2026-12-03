@@ -285,7 +285,7 @@ async function auditPOST(request) {
     // Resolve current, explicitly named clients before adding any single-client
     // instructions or hosted vector store. Prior report history cannot choose
     // this implicit scope; its references remain data for the model to inspect.
-    if (retrieval.context?.ambiguous || retrieval.context?.mentionedClients?.length > 1) {
+    if (retrieval.context?.ambiguous || retrieval.context?.mentionedClients?.length > 1 || (retrieval.context?.directHubstaffTaskAccess && retrieval.context?.directHubstaffTasks?.length && !retrieval.target)) {
       selectedClient = null;
     } else if (retrieval.target && retrieval.target !== selectedClient?.slug) {
       selectedClient = await loadAdminAssistantClient(retrieval.target, request.headers);
@@ -434,6 +434,11 @@ async function auditPOST(request) {
                       value = await readAuthorizedAdminRecords(request.headers, command, selectedClient);
                       phase = "reading_sources";
                     } else {
+                      if(item.name === ADMIN_CLIENT_READ && (command.operation === "hubstaff_link" || (retrieval.context?.directHubstaffTaskAccess && retrieval.context?.directHubstaffTasks?.length && command.operation === "project"))) {
+                        // This wider read capability exists only in the authenticated
+                        // admin assistant; never use browser role claims as authority.
+                        await resolveAdminContext(request.headers);
+                      }
                       value = item.name === ADMIN_SAVED_OUTPUT_READ ? savedOutputs.read(command) : await retrieval.read(command);
                     }
                   } catch (error) {
