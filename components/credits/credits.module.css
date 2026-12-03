@@ -42,7 +42,7 @@
 .page input,.page select { padding:10px; max-width:100%; border:1px solid #bcd4e8; border-radius:8px; background:#fff; color:#183c5e; font:inherit; }
 .page button,.page .button { padding:10px 14px; border:1px solid #c2d7e9; border-radius:8px; background:#edf6ff; color:#075a9b; cursor:pointer; font:inherit; font-size:13px; text-decoration:none; }
 .page button:disabled { opacity:.55; cursor:default; }
-.page .primary { color:white; background:#0871c5; border-color:#0871c5; }
+.page .primary { color:var(--admin-on-primary,#fff); background:var(--admin-primary,#0871c5); border-color:var(--admin-primary,#0871c5); }
 .page :focus-visible { outline:3px solid #087acb; outline-offset:3px; }
 .table { overflow-x:auto; margin:18px 0; }
 .table table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; font-size:13px; }

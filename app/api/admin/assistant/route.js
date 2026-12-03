@@ -26,6 +26,7 @@ import { appendPreparedInstructions, PREPARED_REFERENCE_NOTICE } from "@/lib/pre
 import { DriveSourceError } from "@/lib/drive-source-policy";
 
 import { ADMIN_ASSISTANT_INSTRUCTIONS } from "@/config/assistant";
+import globalSettings from "@/chatkit_backend/global-settings.json" with { type: "json" };
 import {
   adminErrorResponse,
   loadAdminAssistantClient,
@@ -49,10 +50,14 @@ const MAX_MESSAGES = 40;
 const MAX_MESSAGE_LENGTH = 12000;
 const MAX_TOTAL_LENGTH = 50000;
 const MAX_UPSTREAM_MESSAGES = 13;
-const MAX_OUTPUT_TOKENS = 4096;
 const MAX_MODEL_ROUNDS = 6;
 const SOURCE_WINDOW_MS = 35_000;
 const FINAL_MODEL_ROUND = MAX_MODEL_ROUNDS - 1;
+
+const { maxOutputTokens } = globalSettings.assistantSettingsAi;
+if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1) {
+  throw new Error("Set assistantSettingsAi.maxOutputTokens in global-settings.json to a positive safe integer.");
+}
 
 function normalizeMessages(value) {
   if (!Array.isArray(value) || value.length === 0) {
@@ -344,7 +349,7 @@ async function auditPOST(request) {
             prepared.instructions,
           ),
           input,
-          max_output_tokens: expandedContext ? 5000 : MAX_OUTPUT_TOKENS,
+          max_output_tokens: maxOutputTokens,
           stream: true,
           store: false,
           tools,

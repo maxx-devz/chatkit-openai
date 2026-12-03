@@ -116,8 +116,8 @@ body select:not([multiple])[size="1"]:enabled:hover {
 }
 
 body select:not([multiple]):focus-visible {
-  border-color: #0869ac;
-  outline: 3px solid #79b9e9;
+  border-color: var(--admin-primary,#0869ac);
+  outline: 3px solid var(--admin-primary-text,#79b9e9);
   outline-offset: 2px;
 }
 
@@ -165,16 +165,16 @@ body select:not([multiple]):disabled {
     inline-size: 8px;
     block-size: 8px;
     margin-inline: auto 3px;
-    border-inline-end: 2px solid #075b9b;
-    border-block-end: 2px solid #075b9b;
+    border-inline-end: 2px solid var(--admin-primary-text,#075b9b);
+    border-block-end: 2px solid var(--admin-primary-text,#075b9b);
     transform: translateY(-2px) rotate(45deg);
     transition: transform .15s ease;
     flex-shrink: 0;
   }
 
   body select:not([multiple]):open {
-    border-color: #0869ac;
-    box-shadow: 0 0 0 3px rgb(23 107 231 / 12%);
+    border-color: var(--admin-primary,#0869ac);
+    box-shadow: 0 0 0 3px var(--admin-primary-soft,rgb(23 107 231 / 12%));
   }
 
   select:not([multiple]):open::picker-icon {

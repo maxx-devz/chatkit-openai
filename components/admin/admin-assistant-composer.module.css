@@ -19,11 +19,11 @@
 .widgetAt{font-size:15px;line-height:16px;color:#73879b}
 .selectedTool{background:#edf5ff;border-color:#d7e8fb;color:#1766b1}
 .keyboardHint{color:#92a0b1;font-size:10px;white-space:nowrap}.keyboardHint kbd{font:inherit}
-.send{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:8px;border:0;border-radius:50%;background:#0867c5;color:#fff;cursor:pointer;box-shadow:0 2px 5px #0867c526;transition:background .16s,transform .16s,box-shadow .16s}
+.send{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;padding:8px;border:0;border-radius:50%;background:var(--admin-primary,#0867c5);color:var(--admin-on-primary,#fff);cursor:pointer;box-shadow:0 2px 5px #0867c526;transition:background .16s,transform .16s,box-shadow .16s}
 .send svg{width:21px;height:21px;stroke-width:2}
-.send:hover:not(:disabled){background:#0757a9;box-shadow:0 4px 9px #0867c52e;transform:translateY(-1px)}
+.send:hover:not(:disabled){background:var(--admin-primary-hover,#0757a9);box-shadow:0 4px 9px #0867c52e;transform:translateY(-1px)}
 .send:disabled{background:#eef2f6;color:#a4b1bf;box-shadow:none;cursor:not-allowed}
-.composer button:focus-visible{outline:2px solid #2069ac;outline-offset:3px}
+.composer button:focus-visible{outline:2px solid var(--admin-primary-text,#2069ac);outline-offset:3px}
 .composer button:disabled{cursor:not-allowed}.plus:disabled,.widgetTrigger:disabled{opacity:.45}
 .spinner{width:17px;height:17px;border:2px solid #becbd9;border-top-color:#176ac1;border-radius:50%;animation:turn .85s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-async function fixture(page, { denied = false, failFirst = false, output = null } = {}) {
+async function fixture(page, { denied = false, failFirst = false, output = null, preferredLayout = "floating" } = {}) {
   let admin = { id: "owner-A", name: "Synthetic Owner" }, release, provider = "openai";
   const gate = new Promise(resolve => { release = resolve; });
   const calls = { posts: [], providers: 0 };
@@ -32,6 +32,10 @@ async function fixture(page, { denied = false, failFirst = false, output = null 
     if (url.pathname === "/api/admin/presence") return route.fulfill({ json: { clients: [] } });
     return route.fulfill({ status: 503, json: { error: "Isolated fixture; live services disabled." } });
   });
+  if (preferredLayout) await page.addInitScript(mode => {
+    const key = "aoc-assistant-layout:owner-A";
+    if (!localStorage.getItem(key)) localStorage.setItem(key, mode);
+  }, preferredLayout);
   await page.goto("/admin");
   return { calls, release, changeAdmin: value => { admin = value; }, changeProvider: value => { provider = value; } };
 }
@@ -106,9 +110,12 @@ test("conversation history supports rename/delete and is partitioned between adm
   await page.reload(); await launcher(page).click();
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   h.changeAdmin({ id: "owner-B", name: "Another Owner" }); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator("#aoc-floating-assistant")).toHaveAttribute("data-mode", "dock");
+  if (info.project.name === "touch") await page.getByRole("button", { name: "Open AI Assistant", exact: true }).click();
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toHaveCount(0);
   await expect(dialog(page).getByRole("combobox", { name: "Message AOC Admin Assistant" })).toHaveValue("");
   h.changeAdmin({ id: "owner-A", name: "Synthetic Owner" }); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await launcher(page).click();
   await expect(dialog(page).getByText("There is one pending credit request for Alpha.", { exact: true })).toBeVisible();
   if (info.project.name === "touch") await dialog(page).getByRole("button", { name: "Conversation history", exact: true }).click();
   page.once("dialog", prompt => prompt.accept());
@@ -189,4 +196,67 @@ test("line-chart selection and preview work inside the floating window", async (
   await assistant.getByRole("button", { name: "Open preview: Sample trends" }).click();
   await expect(page.getByText("Tracked hours", { exact: true }).first()).toBeVisible();
   expect(h.calls.posts[0]).toMatchObject({ operationalContext: true, widgetType: "line" });
+});
+
+
+test("switching between right panel, sidebar page and floating window keeps one assistant session", async ({ page }, info) => {
+  const h = await fixture(page, { preferredLayout: null });
+  const assistant = page.locator("#aoc-floating-assistant");
+  const composer = assistant.getByRole("combobox", { name: "Message AOC Admin Assistant" });
+  async function chooseLayout(label) {
+    await assistant.getByRole("combobox", { name: /^Assistant layout/ }).click();
+    await assistant.getByRole("option", { name: new RegExp("^" + label) }).click();
+  }
+
+  if (info.project.name === "touch") {
+    await page.getByRole("button", { name: "Open AI Assistant", exact: true }).click();
+  }
+
+  await expect(assistant).toBeVisible();
+  await expect(assistant).toHaveAttribute("data-mode", "dock");
+  const bounds = await assistant.boundingBox();
+  const viewport = page.viewportSize();
+  expect(Math.abs(bounds.x + bounds.width - viewport.width)).toBeLessThan(3);
+  expect(Math.abs(bounds.height - viewport.height)).toBeLessThan(3);
+  if (info.project.name === "desktop") {
+    expect(bounds.width).toBeLessThan(viewport.width / 2);
+    const header = await page.getByRole("heading", { name: "Overview", exact: true }).boundingBox();
+    expect(header.x + header.width).toBeLessThan(bounds.x);
+  }
+
+  await assistant.getByRole("button", { name: "Close AI Assistant panel" }).click();
+  const openDock = page.getByRole("button", { name: "Open AI Assistant", exact: true });
+  await expect(openDock).toBeFocused();
+  await openDock.click();
+  await expect(assistant).toBeVisible();
+
+  await composer.fill("Draft survives placement");
+  await chooseLayout("Sidebar page");
+  await expect(page).toHaveURL(/view=assistant/);
+  await expect(page.getByRole("region", { name: /AOC-AI Assistant/ })).toBeVisible();
+  await expect(composer).toHaveValue("Draft survives placement");
+  await expect(launcher(page)).toHaveCount(0);
+
+  await composer.press("Enter");
+  await expect.poll(() => h.calls.posts.length).toBe(1);
+  expect(h.calls.posts[0].operationalContext).toBe(true);
+  await chooseLayout("Floating window");
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(dialog(page)).toBeVisible();
+  await chooseLayout("Right panel");
+
+  h.release();
+  await expect(assistant.getByText("There is one pending credit request for Alpha.")).toBeVisible();
+  await expect(assistant).toHaveAttribute("data-mode", "dock");
+  await expect(assistant).toHaveCount(1);
+  expect(h.calls.posts).toHaveLength(1);
+
+  await chooseLayout("Sidebar page");
+  await expect(page).toHaveURL(/view=assistant/);
+  await expect(assistant).toBeVisible();
+  await page.reload();
+  await expect(assistant).toHaveAttribute("data-mode", "sidebar");
+  await expect(assistant.getByText("There is one pending credit request for Alpha.")).toBeVisible();
+  if (info.project.name === "touch") await page.getByRole("button", { name: "Open administrator menu" }).click();
+  await expect(page.getByRole("link", { name: "AI Assistant", exact: true })).toHaveAttribute("aria-current", "page");
 });

@@ -86,7 +86,7 @@ export default function CompanyHolidays({audience="client",notifications=false,s
     <button type="button" className={styles.close} aria-label="Close holiday panel" onClick={()=>{setPanel("");(panel==="notifications"?bellButton:calendarButton).current?.focus();}}>&times;</button></header>
    <div className={styles.content}>
     {loading?<p role="status" className={styles.empty}>Loading AOC holidays...</p>:error?<div role="status" className={styles.failure}><strong>Calendar temporarily unavailable</strong><p>{error}</p><button type="button" onClick={()=>refreshRef.current?.()}>Try again</button></div>:<>
-     <p className={styles.range}>{formatHolidayDate(snapshot.range.start)} &ndash; {formatHolidayDate(snapshot.range.stop)}<span>{timeZone} &middot; All-day dates</span></p>
+     <p className={styles.range}>{formatHolidayDate(snapshot.range.start)} &ndash; {formatHolidayDate(snapshot.range.stop)}<span>Asia/Manila &middot; All-day dates</span></p>
      {snapshot.partial&&<p className={styles.notice}>Some holiday records could not be included. This list is incomplete.</p>}
      {items.length?<ul className={styles.list}>{items.map(item=><li key={keyFor(item)}>
       <span className={styles.dateTile}><b>{new Intl.DateTimeFormat("en-US",{month:"short",timeZone:"UTC"}).format(new Date(item.date+"T12:00:00Z"))}</b><strong>{Number(item.date.slice(-2))}</strong></span>
@@ -96,7 +96,7 @@ export default function CompanyHolidays({audience="client",notifications=false,s
      <p className={styles.footnote}>Keep these dates in mind when planning project work.</p>
     </>}
    </div>
-   <footer className={styles.panelFooter}>{snapshot?.fetchedAt&&<span>Checked {new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone}).format(new Date(snapshot.fetchedAt))} &middot; {timeZone}</span>}
+   <footer className={styles.panelFooter}>{snapshot?.fetchedAt&&<span>Checked {new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:"Asia/Manila"}).format(new Date(snapshot.fetchedAt))} &middot; Asia/Manila</span>}
     {audience==="admin"&&snapshot?.scheduleUrl&&<a href={snapshot.scheduleUrl} target="_blank" rel="noreferrer">Open Hubstaff calendar &nearr;</a>}
     {snapshot&&<button type="button" onClick={()=>refreshRef.current?.()}>Refresh</button>}
    </footer>

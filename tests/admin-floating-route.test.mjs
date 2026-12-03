@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import globalSettings from "../chatkit_backend/global-settings.json" with { type: "json" };
 import { randomUUID } from "node:crypto";
 import { consumeAdminResponse } from "../lib/admin-response-stream.js";
 import { readAdminAssistantRequest, adminFileInput } from "../lib/admin-assistant-files.js";
@@ -17,6 +18,7 @@ async function fixture({ authorized = true, revoke = false, providerId = "openai
   const calls = { provider: [], usage: [], auth: 0, records: [], integrations: [] };
   const provider = { baseURL, id: providerId, label: providerId, apiKey: "fixture-provider-secret", model: "gpt-6-luna", supportsOpenAiHostedTools: providerId === "openai" };
   const mocks = {
+    globalSettings,
     withAdminAudit: (_operation, handler) => handler, randomUUID,
     OpenAI: class { constructor() { this.responses = { create: options => {
       calls.provider.push(structuredClone(options));
@@ -87,7 +89,7 @@ test("floating admin enables automatic tools without sending a portal snapshot b
   assert.match(body, /"type":"done"/);
   assert.equal(h.calls.records.length, 0); assert.equal(h.calls.provider.length, 1);
   const options = h.calls.provider[0];
-  assert.equal(options.model, "gpt-6-luna"); assert.equal(options.max_output_tokens, 5000);
+  assert.equal(options.model, "gpt-6-luna"); assert.equal(options.max_output_tokens, globalSettings.assistantSettingsAi.maxOutputTokens);
   assert.equal(options.tool_choice, "auto");
   assert.equal(options.input.length, 1);
   assert.doesNotMatch(JSON.stringify(options.input), /fixture-provider-secret/);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import globalSettings from "../chatkit_backend/global-settings.json" with { type: "json" };
 import {pathToFileURL} from "node:url";
 import path from "node:path";
 import {ADMIN_RECORD_TOOL} from "../lib/admin-assistant-records.js";
@@ -39,6 +40,7 @@ async function fixture({denied=false,events,providerId="openai",evidence=null,re
   const real=new Set(["@/lib/request-security","@/lib/admin-response-stream","@/lib/sensitive-text","@/lib/admin-assistant-files","@/lib/admin-assistant-visuals","@/lib/admin-assistant-widgets","@/lib/admin-hour-widget","@/lib/admin-website-evidence","@/lib/admin-assistant-context","@/lib/admin-saved-outputs"]);
   let code=await readFile(new URL("../app/api/admin/assistant/route.js",import.meta.url),"utf8");
   code=code.replace(/from (["'])([^"']+)\1/g,(match,_quote,spec)=>{
+    if(spec==="@/chatkit_backend/global-settings.json")return "from "+JSON.stringify(new URL("../chatkit_backend/global-settings.json",import.meta.url).href);
     if(real.has(spec))return "from "+JSON.stringify(pathToFileURL(path.resolve("lib",spec.slice("@/lib/".length)+".js")).href);
     if(spec==="openai"||spec.startsWith("@/"))return "from "+JSON.stringify(stubUrl);
     return match;
@@ -66,7 +68,7 @@ test("actual admin route validates and emits the selected widget, using the site
 test("normal chat exposes source and automatic output tools but still permits a plain reply",async()=>{
  const f=await fixture({events:[{type:"response.output_text.delta",delta:"Fixture reply"},{type:"response.completed",response:{usage:{input_tokens:3,output_tokens:2}}}]});
  try{const response=await f.route.POST(request({messages:[{role:"user",content:"Hello"}]}));const text=await response.text();
- assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,4096);assert.ok(f.state.calls[0].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));assert.ok(f.state.calls[0].tools.some(tool=>tool.name==="read_portal_client"));assert.doesNotMatch(text,/"type":"dashboard"/);}
+ assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,globalSettings.assistantSettingsAi.maxOutputTokens);assert.ok(f.state.calls[0].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));assert.ok(f.state.calls[0].tools.some(tool=>tool.name==="read_portal_client"));assert.doesNotMatch(text,/"type":"dashboard"/);}
  finally{f.cleanup();}
 });
 test("multipart attachment is included only in this authorised request; model output and usage remain scoped",async()=>{

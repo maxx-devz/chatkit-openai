@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -5,10 +6,16 @@ from pathlib import Path
 from unittest.mock import sentinel, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai_provider import configure_agents, is_openrouter_key, provider_config
+from ai_provider import agent_model_settings, configure_agents, is_openrouter_key, provider_config
 
 
 class AiProviderTests(unittest.TestCase):
+    def test_reply_token_limit_comes_from_shared_assistant_settings(self):
+        settings_file = Path(__file__).resolve().parents[1] / "global-settings.json"
+        settings = json.loads(settings_file.read_text(encoding="utf-8"))
+
+        self.assertEqual(agent_model_settings().max_tokens, settings["assistantSettingsAi"]["maxOutputTokens"])
+
     def test_legacy_openai_variable_detects_openrouter_prefix(self):
         with patch.dict(os.environ, {
             "OPENAI_API_KEY": "sk-or-v1-example",

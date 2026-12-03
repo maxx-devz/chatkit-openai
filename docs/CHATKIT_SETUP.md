@@ -151,19 +151,24 @@ Production logging and `npm run dev:web` keep their existing behavior.
 
 Sign in as staff, open **Assistant settings** from `/admin`, and select a client:
 
-1. Paste approved AOC-GPT behavior into **Instructions**.
-2. Add approved reference text in **Knowledge**, or connect that client's
-   existing API vector store using its `vs_...` ID.
-3. Enable **Word documents** and/or **Images** in **Tools** and set attempt limits.
-4. Set the greeting, accent color, and starter prompts in **Appearance**.
-5. **Save draft**, test replies, then **Publish for [client]**.
-6. Sign in as that client. Test text, generated-file cards, downloads, history,
-   and the monthly allowance. Refresh to load changed appearance settings.
+1. In **Configure**, add optional client instructions and approved reference
+   facts. Expand the tools, welcome message or advanced knowledge-store settings
+   as needed.
+2. **Save draft & continue** to **Test draft**. Try a representative client
+   question. The test uses the saved draft with limited live source access.
+3. In **Review & publish**, confirm the client and choose **Publish for [client]**.
+4. Sign in as that client. Check replies, enabled generation tools and downloads,
+   and refresh the page to load any welcome-screen changes.
 
 The settings editor is private to active administrators. Its test conversation
-uses the same agent factory/tools as ChatKit, with saved drafts instead of live
-settings. Tests incur API usage but do not enter client conversation history.
+uses the same agent factory as ChatKit, with saved drafts and limited live
+source access. Tests incur API usage but do not enter client conversation history.
 The original staff assistant remains available in the administrator dashboard.
+
+Edit `chatkit_backend/global-settings.json` to change the admin theme at
+`theme.admin.primaryColor` or the client and admin output cap at
+`assistantSettingsAi.maxOutputTokens`. Restart local development after an edit.
+For a hosted output-limit change, deploy both the Next.js and Python services.
 
 See [AOC-GPT transfer steps](AOC_GPT_SETUP.md) and [settings/tool details](BUILDER_SETUP.md).
 The existing custom GPT does not synchronize automatically.

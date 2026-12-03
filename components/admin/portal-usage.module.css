@@ -3,7 +3,7 @@
 .heading h2 { margin: 0 0 6px; color: #14294d; font-size: 20px; }
 .heading p, .note, .updated { color: #516581; line-height: 1.6; font-size: 13px; }
 .heading p { margin: 0; }
-.heading button { flex-shrink: 0; padding: 10px 14px; border: 1px solid #cddbf0; border-radius: 10px; background: #f3f7ff; color: #1648aa; cursor: pointer; }
+.heading button { flex-shrink: 0; padding: 10px 14px; border: 1px solid #cddbf0; border-radius: 10px; background: #f3f7ff; color: var(--admin-primary-text,#1648aa); cursor: pointer; }
 .metrics { display: grid; grid-template-columns: 1.3fr repeat(2, minmax(0, 1fr)); gap: 14px; margin: 22px 0; }
 .metrics > div { display: flex; min-width: 0; flex-direction: column; gap: 9px; padding: 18px; border: 1px solid #e3eaf3; border-radius: 14px; background: #f6f9fd; }
 .metrics span, .metrics small { color: #516581; font-size: 12px; line-height: 1.45; }
@@ -59,7 +59,7 @@
 .historyControls .historyAll { display:flex; gap:8px; align-items:center; min-height:40px; }
 .historyControls button { min-height:40px; padding:8px 14px; border:1px solid #a4c7e8; border-radius:8px; background:#f4f9ff; color:#07579b; cursor:pointer; }
 .historyControls button:disabled { opacity:.55; cursor:default; }
-.historyControls :focus-visible { outline:3px solid #267fe1; outline-offset:3px; }
+.historyControls :focus-visible { outline:3px solid var(--admin-primary-text,#267fe1); outline-offset:3px; }
 .historyPreview { margin-top:16px; padding:16px; border:1px solid #d5e3ef; border-radius:10px; background:#f7faff; }
 .historyPreview label { max-width:320px; margin:16px 0; }
 .historyControls .clearHistoryButton { background:#a6252a; border-color:#a6252a; color:#fff; }
@@ -70,12 +70,12 @@
 
 /* Spending navigation is separate from report filters, with matching control sizes. */
 .spendingHeader{align-items:flex-start}.spendingHeader>div{flex:1;min-width:220px}
-.spending .plansLink{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 13px;border:1px solid #a9cce9;border-radius:10px;background:#fff;color:#075d91;text-decoration:none;font-size:13px;font-weight:650;white-space:nowrap;box-sizing:border-box}
+.spending .plansLink{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 13px;border:1px solid #a9cce9;border-radius:10px;background:#fff;color:var(--admin-primary-text,#075d91);text-decoration:none;font-size:13px;font-weight:650;white-space:nowrap;box-sizing:border-box}
 .plansLink svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .spending .plansLink:hover{background:#eaf5ff;border-color:#69a3d2}.spending .plansLink:focus-visible{outline:3px solid #207fc4;outline-offset:3px}
 .spendingActions{display:flex;align-items:flex-end;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:18px 0}
 .spendingActions label{min-width:170px}.spendingActions input{min-height:42px;box-sizing:border-box;width:100%;font:inherit}
-.spendingActions button{min-height:42px;box-sizing:border-box;padding:9px 14px;border:1px solid #b4cdea;border-radius:10px;background:#f6faff;color:#075d91;font:inherit;font-size:13px;cursor:pointer}
+.spendingActions button{min-height:42px;box-sizing:border-box;padding:9px 14px;border:1px solid #b4cdea;border-radius:10px;background:#f6faff;color:var(--admin-primary-text,#075d91);font:inherit;font-size:13px;cursor:pointer}
 @media(max-width:700px){.spendingHeader>div{min-width:0}.spendingActions{justify-content:flex-start;width:100%}.spendingActions label{width:100%;min-width:0}.spendingActions button{flex:1}.spending .plansLink{white-space:normal;max-width:100%}}
 
 .recent { margin-top:18px; padding:14px; border:1px solid #d3e4f1; border-radius:12px; background:#fff; }

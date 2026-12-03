@@ -56,8 +56,8 @@
 .conversationRow:hover, .activeConversation { border-color: #d8e8f2; background: #fff; }
 .activeConversation { border-color: #bdddf2; background: #eaf6ff; }
 .conversationSelect { display: grid; min-width: 0; flex: 1; gap: 4px; padding: 9px 8px; border: 0; border-radius: 9px; background: transparent; color: #405971; cursor: pointer; font: inherit; text-align: left; }
-.conversationSelect strong { overflow: hidden; color: #38536e; font-size: 10px; font-weight: 730; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.conversationSelect small { overflow: hidden; color: #8a9cad; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.conversationSelect strong { overflow: hidden; color: #38536e; font-size: 12px; font-weight: 730; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.conversationSelect small { overflow: hidden; color: #8a9cad; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .conversationActions { display: flex; align-items: center; gap: 1px; padding-right: 3px; opacity: 0; }
 .conversationRow:hover .conversationActions, .conversationActions:focus-within, .activeConversation .conversationActions { opacity: 1; }
 .conversationActions button { display: grid; width: 23px; height: 25px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #778a9f; cursor: pointer; font: inherit; font-size: 13px; }

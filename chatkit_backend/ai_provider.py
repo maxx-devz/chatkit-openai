@@ -1,7 +1,9 @@
 """Resolve OpenAI versus OpenRouter without exposing provider credentials."""
+import json
 import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from agents import set_default_openai_api, set_default_openai_client
@@ -15,6 +17,12 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_KEY_PREFIX = "sk-or-v1-"
 OPENAI_DEFAULT_MODEL = "gpt-5.4-mini"
 OPENROUTER_DEFAULT_MODEL = "openrouter/free"
+
+MAX_OUTPUT_TOKENS = json.loads(
+    Path(__file__).with_name("global-settings.json").read_text(encoding="utf-8")
+)["assistantSettingsAi"]["maxOutputTokens"]
+if type(MAX_OUTPUT_TOKENS) is not int or not 1 <= MAX_OUTPUT_TOKENS < 2**53:
+    raise ValueError("Set assistantSettingsAi.maxOutputTokens in global-settings.json to a positive safe integer.")
 
 
 def _value(name):
@@ -127,7 +135,7 @@ def agent_model_settings(context=None):
             extra_body["reasoning"] = {"effort": effort}
     if extra_body:
         kwargs["extra_body"] = extra_body
-    return ModelSettings(max_tokens=5000, parallel_tool_calls=False, store=False, preserve_raw_usage=True, **kwargs)
+    return ModelSettings(max_tokens=MAX_OUTPUT_TOKENS, parallel_tool_calls=False, store=False, preserve_raw_usage=True, **kwargs)
 
 
 def agent_model(model=None, context=None):

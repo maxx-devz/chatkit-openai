@@ -1,0 +1,10 @@
+{
+  "assistantSettingsAi": {
+    "maxOutputTokens": 10000
+  },
+  "theme": {
+    "admin": {
+      "primaryColor": "#0C41F8"
+    }
+  }
+}

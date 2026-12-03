@@ -4,11 +4,18 @@ Updated: 2026-12-02.
 
 ## Review and use
 
-Sign in with an existing authorized AOC administrator and open `/admin`. The AOC-logo launcher replaces the former AI Assistant sidebar item. Legacy `/admin?view=assistant` links still open the assistant.
+Sign in with an authorized AOC administrator and open `/admin`. Use
+**Assistant layout** in the assistant header to switch placements.
 
-- Drag the launcher or window header with a mouse or touch. Alt + arrow keys move the focused control; Shift increases the movement step.
-- Minimize, maximize and restore keep the same mounted conversation and running request. Moving between pages inside the Admin layout also preserves it.
-- Ask for a chart or report in plain language, or select a format under **+ ? Dashboard widgets**. Open the result from its conversation card or **Generated files**.
+- **Right panel** is the default on wide screens. It stays full height beside
+  the admin workspace. On narrow screens, use **Open AI Assistant** in the
+  admin header to open a full-screen chat.
+- **Sidebar page** restores **AI Assistant** in the admin navigation. It opens
+  the dedicated view at `/admin?view=assistant`.
+- **Floating window** uses the movable AOC logo. Drag the launcher or window
+  header with a mouse or touch, or use Alt + arrow keys on the focused control.
+- Layout changes keep the mounted conversation, draft and running reply. Your
+  browser remembers the layout for the signed-in administrator.
 - History supports new conversations, renaming, deleting and clearing. On small screens, use Conversation history to open the list.
 - History is local to this browser and partitioned by the signed-in administrator ID. The old unassigned v1 history is retained in browser storage but is not automatically imported into another administrator's history. This is not cross-device history.
 - Model and generation settings follow the saved provider settings, including changes made in AI Usage. No new environment variables or migration are required for this feature; existing authentication, provider, usage and audit prerequisites still apply.

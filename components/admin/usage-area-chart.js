@@ -3,7 +3,7 @@ import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {chartDomain,usageSeriesPaths} from '../../lib/openai-usage-chart.js';
 import {reportNumber,reportUsd} from '../../lib/openai-usage-format.js';
 import styles from './openai-usage-report.module.css';
-const seriesFor={cost:[{key:'cost',label:'OpenAI cost',color:'#078cff'}],tokens:[{key:'input',label:'Input',color:'#078cff'},{key:'output',label:'Output',color:'#b5ddff',base:'input'},{key:'cached',label:'Cached input',color:'#0759a8',lineOnly:true}],requests:[{key:'requests',label:'Model requests',color:'#078cff'}]};
+const seriesFor={cost:[{key:'cost',label:'OpenAI cost',color:'var(--admin-primary,#078cff)'}],tokens:[{key:'input',label:'Input',color:'var(--admin-primary,#078cff)'},{key:'output',label:'Output',color:'var(--admin-primary-border,#b5ddff)',base:'input'},{key:'cached',label:'Cached input',color:'var(--admin-primary-deep,#0759a8)',lineOnly:true}],requests:[{key:'requests',label:'Model requests',color:'var(--admin-primary,#078cff)'}]};
 export default function UsageAreaChart({points,kind,label,available=false,emptyMessage='Connect reporting to load this chart.',selectedDate=null,onSelectDate,contextLabel=''}){
  const host=useRef(null),[width,setWidth]=useState(900),[active,setActive]=useState(null),id=useId().replace(/:/g,'');
  useEffect(()=>{const element=host.current;if(!element)return;const resize=()=>setWidth(Math.max(270,element.clientWidth));resize();const observer=new ResizeObserver(resize);observer.observe(element);return()=>observer.disconnect();},[]);

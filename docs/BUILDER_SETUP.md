@@ -1,6 +1,7 @@
 # Private assistant builder on Vercel
 
-The editor is at `/builder` on the existing Next.js website. Sign in with an
+The editor is at `/admin/settings` on the existing Next.js website. `/builder`
+also opens the editor. Sign in with an
 active AOC administrator account, then select **Assistant settings** in the admin
 sidebar. Client accounts cannot open the editor or call its APIs. This is your
 application's own editor; it does not depend on OpenAI Agent Builder.
@@ -8,8 +9,8 @@ application's own editor; it does not depend on OpenAI Agent Builder.
 The editor includes per-client instructions, approved reference text, an existing
 OpenAI vector-store connection, DOCX/image tools, greeting/color/starter prompts,
 saved drafts, a test conversation, publishing, and the last ten published versions.
-The test chat calls the same Python agent factory and tools as client ChatKit.
-Tests use saved drafts; live conversations use published settings.
+The test chat calls the same Python agent factory as client ChatKit with limited live source access.
+Tests use saved drafts. Live conversations use published settings.
 
 ## 1. Run locally
 
@@ -83,22 +84,19 @@ service in a later extension.
 
 ## 4. Use the editor
 
-1. Select a client.
-2. **Instructions:** describe role, tone, allowed work, required questions, and
-   behavior when information is missing. Company-wide instructions still apply.
-3. **Knowledge:** paste approved reference material, up to 16,000 characters.
-   Optionally enter a `vs_...` store containing only that client's approved
-   documents. This version does not upload or create vector-store files.
-4. **Tools:** enable Word documents and/or images. Set separate monthly attempt
-   limits. Both tools start disabled; publishing does not enable them implicitly.
-5. **Appearance:** set greeting, accent color, and up to three starter prompts.
-6. **Save draft** and test. Test changes do not enter client history or consume
-   the client's monthly allowance, but do incur OpenAI API charges. Each staff
-   account has 20 test replies per hour. Saving/resetting clears the local test
-   transcript so prompts from different drafts/clients do not mix.
-7. **Publish** makes the saved configuration live for the selected client.
-8. **Versions** can copy a prior published version into the editor. Save, test,
-   and publish it to roll back. No version is deployed merely by selecting it.
+1. Select a client and open **Configure**. Add response instructions and
+   approved client reference facts as needed. Company-wide instructions still
+   apply. Expand **Tools & monthly limits** or **Welcome message & suggestions**
+   to customize them. Both generation tools start disabled for new clients.
+2. If this client has an OpenAI knowledge store, manage its `vs_...` ID and
+   search toggle under **Advanced · OpenAI knowledge store**. Company-wide
+   knowledge is managed in Source Connections.
+3. Choose **Save draft & continue**, then test a representative question. Each
+   staff account has 20 test replies per hour. Tests use provider credits, stay
+   out of client history and do not spend the client's allowance.
+4. In **Review & publish**, confirm the client and publish the saved draft.
+   Expand **Version history** to restore a prior version into the editor.
+   Save and publish that draft to apply it.
 
 If another editor changes the draft, stale saves/publications return a conflict.
 Existing admin instruction/store changes remain effective immediately and cause

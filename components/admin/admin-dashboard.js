@@ -10,6 +10,7 @@ import dynamic from "next/dynamic";
 import WorkspaceLoading from "@/components/portal-ui/workspace-loading";
 import {useRouter,useSearchParams} from "next/navigation";
 import AdminShell from "./admin-shell";
+import {AdminAssistantPage} from "./admin-floating-assistant";
 import {useAdminDraft} from "./admin-draft-provider";
 import {ADMIN_VIEWS,ADMIN_CLIENT_TABS,adminView,adminClientTab,legacyAdminHash} from "@/lib/admin-navigation";
 import AdminClientPlan from "@/components/credits/admin-client-plan";
@@ -86,7 +87,6 @@ function settingsFromClient(client) {
         name: client.name,
         portalEnabled: client.portalEnabled,
         aiEnabled: client.aiEnabled,
-        vectorStoreId: client.vectorStoreId,
         approvedWebsiteUrl: client.approvedWebsiteUrl || "",
         hubstaffProjectUrl: client.hubstaffProjectUrl || "",
         hubstaffMonthlyHoursLimit: client.hubstaffMonthlyHoursLimit ?? "",
@@ -320,10 +320,7 @@ export default function AdminDashboard({ initialData,view="overview" }) {
       </section>
     </>}
     {activeView==='usage' && <PortalUsage/>}
-    {activeView==='assistant' && <section className={styles.settingsCard}>
-      <h2>AOC-AI Assistant</h2><p>Your private assistant is now available from the floating AOC logo on every admin page.</p>
-      <button type="button" onClick={()=>window.dispatchEvent(new Event("aoc:open-admin-assistant"))}>Open assistant</button>
-    </section>}
+    {activeView==='assistant' && <AdminAssistantPage />}
     {activeView==='security' && <>
       <section className={styles.settingsCard}><h2>Client access safeguards</h2><p>Portal and AI access toggles are managed per client. Active client plans enforce their own AI credit limits; historical reporting allowances do not grant access.</p>
         <Link href="/admin?view=clients&tab=access" prefetch={false}>Open client access controls</Link></section>
@@ -376,10 +373,9 @@ export default function AdminDashboard({ initialData,view="overview" }) {
             </section>
           </>}
           {tab==='integrations' && <>
-            <section data-action-card="edit" className={styles.settingsCard}><ActionCue tone="edit">Edit permitted knowledge</ActionCue><h3>Approved AI knowledge & web domain</h3>
-              <p>Shared company knowledge is managed in Source Connections. The fields below are optional client-specific settings; saving them does not verify remote access.</p>
-              <Link href="/admin/sources" prefetch={false}>Open Source Connections</Link>
-              <label className={styles.vectorField}><span>Client vector store ID</span><input value={draft.vectorStoreId} placeholder="vs_…" disabled={Boolean(busy)} onChange={event=>updateDraft('vectorStoreId',event.target.value)}/><small>{selectedClient.vectorStoreId?'Saved client knowledge ID · access not checked here':'No client-specific vector store saved'}</small></label>
+            <section data-action-card="edit" className={styles.settingsCard}><ActionCue tone="edit">Edit permitted knowledge</ActionCue><h3>Approved AI website</h3>
+              <p>Set the public site this client’s assistant can search.</p>
+              <Link href={"/admin/settings?clientId="+encodeURIComponent(selectedClient.id)} prefetch={false}>Manage client knowledge in Assistant Settings →</Link>
               <label className={styles.vectorField}><span>Approved AI web-search domain URL</span><input type="url" value={draft.approvedWebsiteUrl} disabled={Boolean(busy)} placeholder="https://www.example.com" onChange={event=>updateDraft('approvedWebsiteUrl',event.target.value)}/>
                 <small>AI web search remains restricted to this public domain and its subdomains. Website Insights sites do not widen this restriction.</small></label>
             </section>
