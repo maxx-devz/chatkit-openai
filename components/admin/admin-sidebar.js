@@ -23,6 +23,7 @@ const NAV_ITEMS = [
   ['activity', 'Plans & Credits', '/admin/credits', 'credits'],
   ['shield', 'Audit Log', '/admin/audit', 'audit'],
   ['spark', 'Assistant Settings', '/admin/settings', 'builder'],
+  ['overview', 'Dashboard Appearance', '/admin/dashboard-appearance', 'dashboard-appearance'],
   ['shield', 'Source Connections', '/admin/sources', 'sources'],
   ['shield', 'Document Library', '/admin/client-documents', 'documents'],
   ['shield', 'Access & Security', '/admin?view=security', 'security'],

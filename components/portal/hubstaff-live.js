@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import styles from "./client-portal.module.css";
+import DashboardSummary from "./dashboard-summary";
+import {buildDashboardOverview} from "@/lib/client-dashboard-appearance";
 import Link from "next/link";
 import {CLIENT_ASSISTANT_NAME,referenceColumn,workColumns,orderedWorkflowColumns} from "@/lib/portal-presentation";
 
@@ -285,7 +287,7 @@ function connectionDetail(status, projectConfigured) {
   return "Live from Hubstaff";
 }
 
-export function HubstaffMetrics() {
+export function HubstaffMetrics({layout="classic"}) {
   const { data, status, projectConfigured, workflow, workflowStatus } = useHubstaff();
   const metrics = useMemo(() => {
     const detail = connectionDetail(status, projectConfigured);
@@ -352,6 +354,7 @@ export function HubstaffMetrics() {
       },
     ];
   }, [data, projectConfigured, status, workflow, workflowStatus]);
+  if(layout!=="classic")return <DashboardSummary layout={layout} model={buildDashboardOverview({data,status,projectConfigured,workflow,workflowStatus})}/>;
   return metrics.map((metric) => <LiveMetricCard metric={metric} key={metric.label} />);
 }
 
@@ -442,6 +445,7 @@ export function HubstaffProjectProgress({canUseAi=false,showReviewSummary=true})
   const activeCount = workColumns(columns)
     .reduce((total, column) => total + column.taskCount, 0);
   const reviewCount=columns.filter(column=>column.stage==="review").reduce((sum,column)=>sum+column.taskCount,0);
+  const reviewTarget=columns.find(column=>column.stage==="review"&&Number(column.taskCount)>0)||columns.find(column=>column.stage==="review");
   const maxColumnCount = Math.max(
     1,
     ...columns.filter((column) => column.stage !== "done").map((column) => column.taskCount),
@@ -569,6 +573,7 @@ export function HubstaffProjectProgress({canUseAi=false,showReviewSummary=true})
                 return (
                   <section className={`${styles.workflowGroup} ${styles[`workflow_${column.stage}`] || ""}`} key={column.id}>
                     <button
+                      id={column===reviewTarget?"client-review":undefined}
                       aria-controls={panelId}
                       aria-expanded={isOpen}
                       className={styles.workflowRow}
