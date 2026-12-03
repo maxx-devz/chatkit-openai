@@ -465,6 +465,7 @@ export default function AssistantBuilder({ initialData }) {
           <section className={styles.sideCard}>
             <h2>Related settings</h2>
             <ul className={styles.related}>
+              <li><Link href={"/admin/dashboard-appearance?clientId="+encodeURIComponent(state.clientId)} prefetch={false}>Dashboard Appearance <span aria-hidden="true">↗</span></Link></li>
               <li><Link href="/admin/sources" prefetch={false}>Company knowledge <span aria-hidden="true">↗</span></Link></li>
               <li><Link href="/admin/client-documents" prefetch={false}>Shared documents <span aria-hidden="true">↗</span></Link></li>
               <li><Link href="/admin?view=usage" prefetch={false}>AI model & usage <span aria-hidden="true">↗</span></Link></li>
