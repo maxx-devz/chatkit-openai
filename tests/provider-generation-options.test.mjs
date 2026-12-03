@@ -40,7 +40,7 @@ test("temporary throttling never locks a listed model; real incompatibility rema
 });
 
 test("documented reasoning families support Extra high and unknown models reject it", () => {
-  for (const id of ["gpt-6-luna", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna-2026-01-01"]) {
+  for (const id of ["gpt-6-luna", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna-2026-01-01"]) {
     const generationOptions = validateGenerationOptions("openai", { id }, { reasoningEffort: "xhigh" });
     assert.deepEqual(runtimeGenerationOptions({ id: "openai", model: id, generationOptions }), { reasoning: { effort: "xhigh" } });
   }

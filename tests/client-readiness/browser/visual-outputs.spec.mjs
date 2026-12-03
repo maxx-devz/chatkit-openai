@@ -1,4 +1,5 @@
 import {test,expect} from "@playwright/test";
+import { interactiveOutput } from "../../interactive-report-fixture.mjs";
 const thread="thr_"+"a".repeat(32),other="thr_"+"b".repeat(32);
 const reportId="40cc95ac-79a3-4f62-bac7-c28de16e2e0a",htmlId="4ae2fd04-7031-44f4-abaa-45ab58d1bc34";
 const report={version:1,id:reportId,title:"Monthly work report",kind:"report",createdAt:"2026-12-01T00:00:00Z",content:{
@@ -11,10 +12,10 @@ const report={version:1,id:reportId,title:"Monthly work report",kind:"report",cr
     {type:"donut",title:"Work distribution",labels:["SEO","Development"],series:[{name:"Hours",values:[0,12.5],color:""}],unit:"hours",source:"Synthetic fixture data",period:"November 2026"}
   ]}};
 const html={version:1,id:htmlId,title:"Store landing page design",kind:"html",createdAt:"2026-12-01T00:05:00Z",content:{html:'<style>body{font-family:system-ui;background:#eff6ff;padding:28px}h1{color:#1765ca}.hero{padding:30px;border:1px solid #c3dafa;border-radius:14px;background:white}</style><section class="hero"><h1>Your next great round</h1><p>Static store design preview.</p><button disabled>Shop the collection</button></section><script>document.body.dataset.executed="yes"</script><img src="https://outside.invalid/track.png">'}};
-async function fixture(page,{empty=false,holdReport=false}={}) {
+async function fixture(page,{empty=false,holdReport=false,output=report}={}) {
   let releaseReport=()=>{};
   const reportGate=holdReport?new Promise(resolve=>{releaseReport=resolve;}):null;
-  const state={items:empty?[]:[report],hidden:[],replies:0,egress:0,delayReport:false,releaseReport};
+  const state={items:empty?[]:[output],hidden:[],replies:0,egress:0,delayReport:false,releaseReport};
   await page.route("https://outside.invalid/**",route=>{state.egress++;return route.abort();});
   await page.route("https://cdn.platform.openai.com/**",route=>route.fulfill({contentType:"application/javascript",body:
     'if(!customElements.get("openai-chatkit"))customElements.define("openai-chatkit",class extends HTMLElement{setOptions(options){this.options=options;if(!this.querySelector("textarea")){this.innerHTML=\'<div role="region" aria-label="Connected assistant"><label>Your message<textarea></textarea></label><button>Complete fixture response</button></div>\';this.querySelector("button").onclick=()=>{this.dispatchEvent(new CustomEvent("chatkit.response.start"));this.dispatchEvent(new CustomEvent("chatkit.response.end"));};}if(!this.announced){this.announced=true;setTimeout(()=>this.dispatchEvent(new CustomEvent("chatkit.ready")),100);}}async setThreadId(threadId){this.dispatchEvent(new CustomEvent("chatkit.thread.change",{detail:{threadId}}));}});'}));
@@ -38,6 +39,7 @@ async function fixture(page,{empty=false,holdReport=false}={}) {
   });
   await page.goto("/visual-outputs");
   await expect(page.getByRole("region",{name:"Connected assistant"})).toBeVisible();
+  await expect(page.locator("[data-chat-empty-scroll-space]")).toBeAttached();
   await page.getByRole("button",{name:/^Report conversation/}).click();
   return state;
 }
@@ -241,4 +243,102 @@ test("unused new-chat space and opt-in page-scroll mode allow normal document sc
   await expect(resume).toHaveCount(0);
   await expect(page.getByRole("region",{name:"Connected assistant"})).toBeVisible();
   expect(state.replies).toBe(0);
+});
+
+test("interactive client report filters and recalculates locally while its sandbox denies portal and network access", async ({page}) => {
+  const output = structuredClone(interactiveOutput);
+  output.content.layoutHtml += [
+    '<script>document.body.dataset.modelScript="executed"</script>',
+    '<img src="https://outside.invalid/asset" onerror="document.body.dataset.modelScript=2">',
+    '<style>@import "https://outside.invalid/style";</style>',
+    '<iframe src="/api/interactive-sandbox-test"></iframe>',
+    '<meta http-equiv="refresh" content="0;url=https://outside.invalid/navigation">',
+    '<a href="https://outside.invalid/link" target="_top">Untrusted navigation</a>',
+    '<form action="/api/interactive-sandbox-test"><input name="test"><button>Submit form</button></form>',
+    '<svg><foreignObject><iframe src="https://outside.invalid/svg"></iframe></foreignObject></svg>',
+  ].join("");
+  const state = await fixture(page, { output });
+  let internalRequests = 0;
+  await page.route("**/api/interactive-sandbox-test", route => { internalRequests++; return route.abort(); });
+  await page.evaluate(() => {
+    document.cookie = "fixture_private_cookie=admin-only; path=/";
+    localStorage.setItem("fixture_private_storage", "parent-only");
+  });
+  const iframe = page.getByTitle("Interactive fixture interactive report");
+  await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  const frame = iframe.contentFrame();
+  await expect(frame.getByRole("heading", { name: "Work activity dashboard" })).toBeVisible();
+  await expect(frame.getByLabel("Filtered hours")).toHaveText("18 hours");
+  await expect(frame.locator(".report-designed")).toHaveCSS("display", "grid");
+  await expect(frame.locator('svg[aria-label="Authored decoration"] circle')).toHaveCount(1);
+  await frame.locator("summary").filter({ hasText: "Contributor" }).click();
+  await frame.getByRole("radio", { name: "Alex" }).check();
+  await expect(frame.getByLabel("Filtered hours")).toHaveText("12 hours");
+  await frame.getByRole("button", { name: "Last saved day" }).click();
+  await expect(frame.getByLabel("Filtered hours")).toHaveText("10 hours");
+  await frame.getByText("Calculation inputs", { exact: true }).click();
+  await expect(frame.getByLabel("Adjusted hours")).toHaveText("5 hours");
+  await frame.getByRole("slider", { name: "Share percent" }).focus();
+  await page.keyboard.press("End");
+  await expect(frame.getByLabel("Adjusted hours")).toHaveText("10 hours");
+  await frame.getByRole("group", { name: "Filtered activity chart type" }).getByRole("button", { name: "Donut" }).click();
+  await expect(frame.getByRole("img", { name: "Filtered activity" }).locator("circle")).toHaveCount(1);
+  const mark = frame.getByRole("img", { name: "Filtered activity" }).locator("circle");
+  await mark.focus();
+  await expect(frame.getByRole("tooltip")).toContainText("10");
+  await frame.getByRole("group", { name: "Report appearance" }).getByRole("button", { name: "Dark" }).click();
+  await expect(frame.locator("html")).toHaveCSS("color-scheme", "dark");
+  await frame.getByRole("group", { name: "Report appearance" }).getByRole("button", { name: "Light" }).click();
+  await expect(frame.locator("html")).toHaveCSS("color-scheme", "light");
+  const overflow = await frame.locator("body").evaluate(body => ({
+    width: body.clientWidth, scrollWidth: body.scrollWidth,
+    beyondView: [...body.querySelectorAll("*")].filter(node => node.getBoundingClientRect().right > body.clientWidth + 1)
+      .slice(0, 8).map(node => ({ element: String(node.className), tag: node.tagName, right: Math.round(node.getBoundingClientRect().right) })),
+  }));
+  expect(overflow.scrollWidth, JSON.stringify(overflow)).toBeLessThanOrEqual(overflow.width + 1);
+
+
+  await frame.getByRole("button", { name: "All available dates" }).click();
+  await frame.getByRole("tab", { name: "Records" }).click();
+  await frame.getByRole("button", { name: "Hours", exact: true }).click();
+  await frame.getByRole("button", { name: "Hours", exact: true }).click();
+  await expect(frame.getByRole("table", { name: "Report data" }).getByRole("row").nth(1)).toContainText("10");
+  await frame.getByLabel("Search report data").fill("2026-12-01");
+  await expect(frame.getByLabel("Filtered hours")).toHaveText("2 hours");
+  await frame.locator("summary").filter({ hasText: "Category" }).click();
+  await frame.getByRole("checkbox", { name: "Review" }).check();
+  await expect(frame.getByLabel("Filtered hours")).toHaveText("Not available");
+  await frame.getByLabel("Start date").fill("2026-11-01");
+  await expect(frame.getByText(/^Data is unavailable for that date range/)).toBeVisible();
+  await expect(frame.getByRole("table", { name: "Report data" }).getByRole("row")).toHaveCount(1);
+
+  const access = await frame.locator("body").evaluate(async (_body, origin) => {
+    function denied(read) {
+      try { read(); return false; } catch { return true; }
+    }
+    const attempts = [origin + "/api/interactive-sandbox-test", "https://outside.invalid/verify"];
+    return {
+      dom: denied(() => window.parent.document.body),
+      cookie: denied(() => document.cookie),
+      storage: denied(() => localStorage.length),
+      popup: window.open("about:blank") === null,
+      network: await Promise.all(attempts.map(url => fetch(url).then(() => false, () => true))),
+    };
+  }, new URL(page.url()).origin);
+  expect(access).toEqual({ dom: true, cookie: true, storage: true, popup: true, network: [true,true] });
+  expect(await frame.locator("body").getAttribute("data-model-script")).toBeNull();
+  await expect(frame.locator("iframe, img, meta[http-equiv='refresh'], a, form, foreignObject")).toHaveCount(0);
+  expect(await iframe.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth + 1)).toBe(true);
+  expect(internalRequests).toBe(0);
+  expect(state.egress).toBe(0);
+  expect(state.replies).toBe(0);
+
+  await page.getByRole("button", { name: "Data & charts", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Report data" })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-chat-empty-scroll-space]")).toBeAttached();
+  await page.getByRole("button", { name: /^Report conversation/ }).click();
+  await expect(page.getByTitle("Interactive fixture interactive report").contentFrame().getByLabel("Filtered hours")).toHaveText("18 hours");
+  await page.getByRole("button", { name: /^Another conversation/ }).click();
+  await expect(page.getByTitle("Interactive fixture interactive report")).toHaveCount(0);
 });

@@ -147,16 +147,69 @@ test("automatic and explicitly selected charts accept sanitized, data-bound cust
   assert.deepEqual(saved.charts,original.content.charts);
 });
 
-test("invalid or incomplete custom HTML never prevents viewing a valid structured report",()=>{
-  const original=report();
-  for(const layoutHtml of [
+
+test("incomplete custom layouts are repaired without losing report data", () => {
+  const original = report();
+
+  const layouts = [
     '<main><div id="aoc-chart-0"></div></main>',
+
     '<main><div id="aoc-summary"></div><div id="aoc-metric-0"></div><!-- <div id="aoc-chart-0"></div> --></main>',
+
     '<main><div id="aoc-summary"></div><div id="aoc-metric-0"></div><div id="aoc-chart-0"></div><div id="aoc-chart-0"></div></main>',
-  ]){
-    const output=parseAdminVisual({name:ADMIN_VISUAL_TOOL,arguments:JSON.stringify({...original.content,kind:"report",title:original.title,layoutHtml})});
-    assert.equal(output.layoutStatus,"fallback");
-    assert.equal(output.content.layoutHtml,undefined);
-    assert.deepEqual(output.content.charts,original.content.charts);
+
+    '<main><section id="aoc-chart-0" class="custom-chart"></section></main>',
+  ];
+
+  for (const layoutHtml of layouts) {
+    const output = parseAdminVisual({
+      name: ADMIN_VISUAL_TOOL,
+      arguments: JSON.stringify({
+        ...original.content,
+        kind: "report",
+        title: original.title,
+        layoutHtml,
+      }),
+    });
+
+    assert.ok(output.content.layoutHtml);
+
+    assert.deepEqual(
+      output.content.charts,
+      original.content.charts
+    );
+
+    assert.notEqual(
+      output.layoutStatus,
+      "fallback"
+    );
   }
 });
+
+test("layouts with no real bindings retain the standard report", () => {
+  const original = report();
+
+  const output = parseAdminVisual({
+    name: ADMIN_VISUAL_TOOL,
+    arguments: JSON.stringify({
+      ...original.content,
+      kind: "report",
+      title: original.title,
+      layoutHtml:
+        '<main><h1>Invalid layout</h1></main>',
+    }),
+  });
+
+  assert.equal(output.layoutStatus, "fallback");
+
+  assert.equal(
+    output.content.layoutHtml,
+    undefined
+  );
+
+  assert.deepEqual(
+    output.content.charts,
+    original.content.charts
+  );
+});
+

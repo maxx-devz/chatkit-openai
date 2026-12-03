@@ -46,3 +46,5 @@
 @media(max-width:620px){.inputShell{border-radius:19px}.editor{margin:16px 16px 2px}.editor textarea,.mirror{font-size:16px;line-height:25px;min-height:64px}.toolbar{padding:6px 10px 10px}.keyboardHint{display:none}.popup{max-height:min(330px,55vh)}.widgetTrigger{max-width:190px;font-size:11px}.send,.plus{width:40px;height:40px;flex-basis:40px}.files{padding:12px 12px 0}}
 @media(prefers-reduced-motion:reduce){.inputShell,.plus,.widgetTrigger,.send{transition:none}.send:hover:not(:disabled){transform:none}.spinner{animation:none}}
 @media(forced-colors:active){.mirror{display:none}.editor textarea{color:CanvasText}.mention{color:LinkText}.send:disabled{color:GrayText;border:1px solid GrayText}.send{border:1px solid ButtonText}}
+
+.stopIcon{width:11px;height:11px;border-radius:2px;background:currentColor}

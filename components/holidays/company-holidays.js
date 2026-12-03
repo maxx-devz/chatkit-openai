@@ -76,6 +76,7 @@ export default function CompanyHolidays({audience="client",notifications=false,s
   <button ref={calendarButton} type="button" className={styles.calendar} data-urgent={urgent||undefined} title={error?"AOC holiday calendar unavailable":label}
    aria-label={label+(snapshot?", "+items.length+" upcoming":"")} aria-expanded={panel==="calendar"} aria-controls={panel==="calendar"?id:undefined} aria-haspopup="dialog" onClick={()=>open("calendar")}>
    <CalendarIcon/><span>{label}</span>{snapshot&&<b>{items.length}</b>}
+   <svg className={styles.calendarChevron} viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
   </button>
   {notifications&&<button ref={bellButton} type="button" className={styles.bell} aria-label={"Holiday notifications"+(unread?", "+unread+" unread":"")} aria-expanded={panel==="notifications"} aria-controls={panel==="notifications"?id:undefined} aria-haspopup="dialog" onClick={()=>open("notifications")}>
    <BellIcon/>{unread>0&&<b>{unread>9?"9+":unread}</b>}

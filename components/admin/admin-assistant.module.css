@@ -859,3 +859,126 @@
   max-height: min(360px, 100%);
   overscroll-behavior: contain;
 }
+
+/* AI reasoning summary */
+
+.reasoningPanel {
+  width: 100%;
+  min-width: 0;
+  margin: 8px 0 16px;
+  color: inherit;
+  font-size: 13px;
+}
+
+.reasoningHeading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+  opacity: 0.8;
+  padding: 6px 0;
+}
+
+.reasoningHeading::-webkit-details-marker {
+  display: none;
+}
+
+.reasoningHeading::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 180ms ease;
+}
+
+.reasoningPanel[open] .reasoningHeading::after {
+  transform: rotate(45deg);
+}
+
+.reasoningSpinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(128, 128, 128, 0.2);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: reasoningSpin 1s linear infinite;
+}
+
+.reasoningContent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 10px 0 8px 7px;
+  padding: 4px 0 4px 16px;
+  border-left: 2px solid rgba(128, 128, 128, 0.2);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.reasoningContent p {
+  margin: 0;
+  color: inherit;
+  opacity: 0.75;
+  white-space: pre-wrap;
+  animation: reasoningAppear 250ms ease-out;
+}
+
+@keyframes reasoningSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes reasoningAppear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 0.75;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reasoningSpinner,
+  .reasoningContent p {
+    animation: none;
+  }
+
+  .reasoningHeading::after {
+    transition: none;
+  }
+}
+.inlineActivity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #48647f;
+  font-size: .83rem;
+  font-weight: 600;
+}
+
+.messageBubble .provisionalAnswer {
+  color: inherit;
+  opacity: .84;
+}
+
+.provisionalAnswer::after {
+  display: inline-block;
+  width: .35em;
+  height: .8em;
+  margin-inline-start: .18em;
+  border-radius: 2px;
+  background: currentColor;
+  content: "";
+  vertical-align: -.05em;
+}

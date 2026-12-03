@@ -76,3 +76,11 @@ No real client data, configured remote database, provider credentials, deploymen
 - `next.config.mjs`: fixed documentation tracing includes for the assistant route.
 
 Provider implementation references: [function calling](https://developers.openai.com/api/docs/guides/function-calling) and [reasoning continuation](https://developers.openai.com/api/docs/guides/reasoning).
+
+### Local reasoning-summary preview
+
+Set `AOC_ADMIN_REASONING_PREVIEW=1` privately in `.env.local` and restart the local Next.js development server. Open the Admin Assistant through the configured loopback URL with `/admin?view=assistant&reasoningPreview=1` and start a fresh conversation with no client selected. Use a short synthetic question. In this preview, the first reply sends only the question and a public instruction, with tools disabled. Client selection, linked tasks, attachments and saved workspace data make a request ineligible for the preview. Production and Vercel previews cannot request summaries through this flag. The interface keeps summaries in memory only and supports replies without a summary.
+
+The current GPT-6.1 Sol model supports reasoning and the Responses API documents the concise summary option for reasoning models released after GPT-5. Availability can depend on the OpenAI project. [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) and [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
+
+The capped live probe on December 3, 2026 accepted the summary parameter but ended with a failed response and returned no summary or usage. The authorization gate and summary rendering were verified with local fixtures. Live summary delivery remains unverified.

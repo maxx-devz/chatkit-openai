@@ -18,6 +18,8 @@ import {
   isolatedDocument,
 } from "@/lib/assistant-output-format";
 
+import InteractiveReportFrame from "@/components/ai-assistant/interactive-report-frame";
+import { validInteractiveReport } from "@/lib/interactive-report";
 import { WidgetIcon } from "./admin-assistant-composer";
 import { renderAdminReportDocument, adminLayoutBindings } from "@/lib/admin-report-layout";
 
@@ -36,6 +38,9 @@ function getOutputInfo(output) {
     };
   }
 
+  if (output.kind === "report" && validInteractiveReport(output.content)) {
+    return {label:"Interactive report",icon:"dashboard",tone:"report"};
+  }
   if (output.kind === "report" && adminLayoutBindings(output.content.layoutHtml,output.content)) {
     return {label:"Custom report",icon:"dashboard",tone:"report"};
   }
@@ -220,7 +225,10 @@ function PreviewDialog({
   const titleId = `admin-preview-title-${output.id}`;
   const info = getOutputInfo(output);
   const [showData,setShowData] = useState(false);
-  const customDocument = useMemo(()=>output.kind==="report"?renderAdminReportDocument(output.content):null,[output]);
+  const interactive = output.kind === "report" && validInteractiveReport(output.content);
+  const customDocument = useMemo(() => output.kind === "report" && !interactive
+    ? renderAdminReportDocument(output.content) : null, [output, interactive]);
+  const hasPresentation = interactive || Boolean(customDocument);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -311,16 +319,18 @@ function PreviewDialog({
         </button>
       </header>
 
-      {customDocument && <div className={styles.presentationToolbar} role="group" aria-label="Report view">
-        <button type="button" aria-pressed={!showData} onClick={()=>setShowData(false)}>Custom view</button>
+      {hasPresentation && <div className={styles.presentationToolbar} role="group" aria-label="Report view">
+        <button type="button" aria-pressed={!showData} onClick={()=>setShowData(false)}>{interactive ? "Interactive view" : "Custom view"}</button>
         <button type="button" aria-pressed={showData} onClick={()=>setShowData(true)}>Data & charts</button>
         <span>Saved data · No live requests from this preview</span>
       </div>}
       <div
         className={styles.dialogBody}
-        data-kind={customDocument&&!showData?"custom":output.kind}
+        data-kind={hasPresentation&&!showData?"custom":output.kind}
       >
-        {customDocument&&!showData ? (
+        {interactive && !showData ? (
+          <InteractiveReportFrame className={styles.customReportFrame} title={output.title} content={output.content} />
+        ) : customDocument&&!showData ? (
           <iframe className={styles.customReportFrame} sandbox="" referrerPolicy="no-referrer"
             title={`${output.title} custom report`} srcDoc={isolatedDocument(customDocument)} />
         ) : output.kind === "report" ? (

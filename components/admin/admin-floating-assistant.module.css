@@ -171,6 +171,17 @@
   cursor: pointer;
 }
 
+.accessNotice {
+  padding: 16px;
+  border: 1px solid var(--admin-primary-border, #c4d9ec);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.accessNotice p { margin: 0 0 10px; }
+.accessNotice .openButton + .openButton { margin-inline-start: 8px; }
+
+.openButton { text-decoration: none; }
 .openButton:hover { background: #deeffc; }
 .launcher:focus-visible,
 .grip:focus-visible,

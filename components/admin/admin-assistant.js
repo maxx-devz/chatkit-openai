@@ -49,7 +49,7 @@ function widgetConfirmation(text = "") {
 }
 
 const PAUSED_RESPONSE_MESSAGE =
-  "Response paused when you switched chats. Return here and choose Retry response to continue.";
+  "Response paused. Choose Retry response to try again.";
 
 function messageId() {
   return globalThis.crypto?.randomUUID?.()
@@ -239,7 +239,24 @@ async function readJsonLines(response, onEvent) {
   if (!receivedDone) throw new Error("The response ended before it was complete.");
 }
 
-function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
+const processingLabels = {
+  thinking: "Preparing request",
+  reasoning_preview: "Starting local reasoning preview",
+  reasoning: "Processing request",
+  planning_sources: "Selecting sources",
+  retrieving: "Reading connected sources",
+  designing: "Building the preview",
+  drafting: "Writing response",
+  retrying: "Recovering the response",
+};
+
+function AdminMessage({
+  message,
+  onRetry,
+  onOpenWidget,
+  provider,
+  activity,
+}) {
   const isUser = message.role === "user";
   const shownContent=validOutput(message.dashboard)?widgetConfirmation(message.content):message.content;
   const canRetry = !isUser && !message.pending && (message.paused || message.errorMessage);
@@ -254,7 +271,25 @@ function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
       ) : null}
       <div className={styles.messageBubble}>
         <span className={styles.messageAuthor}>{isUser ? "You" : "AOC Admin Assistant"}</span>
-        {message.content || message.pending ? <p>{isUser?<WidgetText text={shownContent}/>:shownContent || "Thinking..."}</p> : null}
+        {!isUser && message.pending && (
+          <p className={styles.inlineActivity} role="status">
+            <span className={styles.reasoningSpinner} aria-hidden="true" />
+            {processingLabels[activity?.phase] ?? processingLabels.thinking}
+          </p>
+        )}
+        {!isUser && activity?.summaries.length > 0 && (
+          <details className={styles.reasoningPanel}>
+            <summary className={styles.reasoningHeading}>Reasoning summary</summary>
+            <div className={styles.reasoningContent}>
+              {activity.summaries.map(segment => <p key={segment}>{segment}</p>)}
+            </div>
+          </details>
+        )}
+        {(shownContent || activity?.provisional) && (
+          <p className={activity?.provisional && message.pending ? styles.provisionalAnswer : undefined}>
+            {isUser ? <WidgetText text={shownContent} /> : shownContent || activity?.provisional}
+          </p>
+        )}
         {isUser&&message.attachments?.length>0&&<ul aria-label="Message attachments">{message.attachments.map((file,i)=><li key={i}>{file.name}</li>)}</ul>}
         {!isUser &&
   validOutput(message.dashboard) &&
@@ -284,8 +319,9 @@ function AdminMessage({ message, onRetry, onOpenWidget, provider }) {
 export default function AdminAssistant({ clients = [], historyOwnerId = "unassigned", embedded = false, visible = true }) {
   const historyStorageKey = assistantHistoryKey(historyOwnerId);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [contextStatus, setContextStatus] = useState("");
+  const [activity, setActivity] = useState(null);
   const conversationRef = useRef(null);
+  const followLatest = useRef(true);
   const [messages, setMessages] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [activeSessionId, setActiveSessionId] = useState("");
@@ -387,8 +423,13 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
   useEffect(() => () => { activeRequestRef.current?.controller.abort(); activeRequestRef.current = null; }, []);
   useEffect(() => {
     const node = conversationRef.current;
-    if (visible && node?.clientHeight) node.scrollTop = node.scrollHeight;
-  }, [messages, visible]);
+    if (visible && node?.clientHeight && followLatest.current) node.scrollTop = node.scrollHeight;
+  }, [messages, activity, visible]);
+
+  function trackConversationScroll(event) {
+    const node = event.currentTarget;
+    followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  }
 
   function chooseClient(value) {
     if (value === clientSlug) return;
@@ -401,6 +442,8 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
   }
 
   function startNewSession(nextClientSlug = "") {
+    setActivity(null);
+    followLatest.current = true;
     const activeSession = sessions.find((session) => session.id === activeSessionId);
     if (
       activeSession
@@ -418,6 +461,8 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
   }
 
   function selectSession(session) {
+    setActivity(null);
+    followLatest.current = true;
     const pausedRequest = cancelActiveRequest();
     const nextMessages = pausedRequest?.sessionId === session.id
       ? pausedRequest.messages
@@ -482,6 +527,8 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
   }
 
   function clearAdminHistory() {
+    setActivity(null);
+    followLatest.current = true;
     const savedCount = sessions.filter((session) => session.messages.length).length;
     if (!savedCount) return;
 
@@ -509,6 +556,7 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
     activeRequest.controller.abort();
     activeRequestRef.current = null;
     setBusy(false);
+    setActivity(null);
     if (pausedMessages) setMessages(pausedMessages);
     let nextSessions;
     setSessions((current) => {
@@ -533,7 +581,7 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
 
   function sendMessage(rawContent, { retryAssistantId = "", attachments = [], widgetType = "" } = {}) {
     const content = rawContent.trim();
-    if (!content || busy || blockedProvider) return false;
+    if (!content || activeRequestRef.current || busy || blockedProvider) return false;
 
     const retryIndex = retryAssistantId
       ? messages.findIndex((message) => message.id === retryAssistantId)
@@ -561,6 +609,8 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
     setInput("");
     setError("");
     setBusy(true);
+    followLatest.current = true;
+    setActivity({ messageId: assistantMessageId, phase: "thinking", summaries: [], provisional: "" });
     setMessages((current) => {
       const next = retrying
         ? current.filter((message) => message.id !== retryUserMessage.id && message.id !== retryAssistantId)
@@ -581,7 +631,9 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
       assistantMessageId,
     };
 
-    const payload={messages:requestMessages,...(embedded?{operationalContext:true}:{}),...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
+    const previewRequested = process.env.NODE_ENV === "development"
+      && new URLSearchParams(window.location.search).get("reasoningPreview") === "1";
+    const payload={messages:requestMessages,...(previewRequested?{reasoningPreview:true}:{}),...(embedded?{operationalContext:true}:{}),...(clientSlug?{clientSlug}:{}),...(widgetType?{widgetType}:{})};
     const payloadBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
     const savedOutputs = savedAdminOutputsForRequest(baseMessages, Math.max(0, 280000 - payloadBytes));
     if (savedOutputs.length) payload.savedOutputs = savedOutputs;
@@ -605,76 +657,59 @@ export default function AdminAssistant({ clients = [], historyOwnerId = "unassig
       })
       .then(async (response) => {
         let receivedText = "";
-        let receivedDashboard = false;
+        let receivedDashboard = null;
         let needsWidgetData = false;
         await readJsonLines(response, (event) => {
           if (activeRequestRef.current?.id !== requestId) return;
-          if (event.type === "context" && event.summary) {
-            setContextStatus(`Context refreshed ${new Date(event.summary.capturedAt).toLocaleTimeString()} · ${event.summary.clients} client(s) · ${event.summary.categories} record categories`);
+          if (event.type === "status" && Object.hasOwn(processingLabels, event.phase)) {
+            setActivity(current => ({ ...current, phase: event.phase,
+              ...(event.phase === "designing" || event.phase === "planning_sources" || event.phase === "retrieving"
+                ? { summaries: [], provisional: "" } : {}) }));
           }
-          if (event.type === "status" && typeof event.message === "string") setContextStatus(event.message);
+          if (event.type === "reasoning_summary" && typeof event.text === "string") {
+            const text = event.text.trim().slice(0, 4000);
+            setActivity(current => !current || !text || current.summaries.includes(text) || current.summaries.length >= 6
+              ? current : { ...current, summaries: [...current.summaries, text] });
+          }
+          if (event.type === "provisional" && typeof event.text === "string") {
+            setActivity(current => ({ ...current, provisional: event.text.slice(0, 100000),
+              ...(event.resetSummary ? { summaries: [] } : {}) }));
+          }
           if (event.type === "delta" && typeof event.delta === "string") {
             receivedText += event.delta;
-            setMessages((current) => current.map((message) => (
-              message.id === assistantMessageId
-                ? { ...message, content: message.content + event.delta }
-                : message
-            )));
+            setActivity(current => ({ ...current, provisional: "" }));
           }
           if (
               event.type === "dashboard" &&
               validOutput(event.output)
             ) {
-              receivedDashboard = true;
-              needsWidgetData = event.output.needsData === true;
-
-              setMessages(current =>
-                current.map(message =>
-                  message.id === assistantMessageId
-                    ? {
-                        ...message,
-                        dashboard: event.output,
-                      }
-                    : message
-                )
-              );
-            }
+            receivedDashboard = event.output;
+            needsWidgetData = event.output.needsData === true;
+          }
           if (event.type === "error") {
             const reference = typeof event.reference === "string" ? ` (Request reference: ${event.reference})` : "";
             throw Object.assign(new Error(`${event.message || "The response stream failed."}${reference}`), { code: event.code });
           }
-if (event.type === "done") {
-  if (typeof event.model === "string") setSavedModel(event.model);
-  setContextStatus(current => /^(Reading|Preparing) /.test(current) ? "Response complete ? Authorized records checked." : current);
-  setMessages(current =>
-    current.map(message =>
-      message.id === assistantMessageId
-        ? {
-            ...message,
-
-            content: receivedText
-              ? receivedDashboard
-                ? widgetConfirmation(receivedText)
-                : receivedText
-              : receivedDashboard
-                ? needsWidgetData
-                  ? "More data is needed. Open the preview for details."
-                  : "Your generated output is ready to view."
-                : "No response returned.",
-
-            pending: false,
+          if (event.type === "done") {
+            if (typeof event.model === "string") setSavedModel(event.model);
+            setActivity(current => ({ ...current, provisional: "", phase: "" }));
+            setMessages(current => current.map(message => message.id === assistantMessageId ? {
+              ...message,
+              content: receivedText
+                ? (receivedDashboard ? widgetConfirmation(receivedText) : receivedText)
+                : receivedDashboard
+                  ? (needsWidgetData ? "More data is needed. Open the preview for details." : "Your generated output is ready to view.")
+                  : "No response returned.",
+              pending: false,
+              ...(receivedDashboard ? { dashboard: receivedDashboard } : {}),
+            } : message));
           }
-        : message
-    )
-  );
-}
         });
       })
       .catch((requestError) => {
         if (activeRequestRef.current?.id !== requestId) return;
-        if (requestError.name === "AbortError") return;
         const message = requestError.message || "The assistant could not respond.";
-        setContextStatus("");
+        setActivity(null);
         setMessages((current) => current.map((candidate) => (
           candidate.id === assistantMessageId
             ? {
@@ -822,7 +857,7 @@ if (event.type === "done") {
         </aside>
 
         <div className={styles.chatColumn}>
-        <div ref={conversationRef} className={styles.conversation} aria-live="polite">
+        <div ref={conversationRef} className={styles.conversation} onScroll={trackConversationScroll} aria-label="Conversation">
           {!messages.length ? (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon}><Image src={aocIcon} alt="" width={42} height={42} /></span>
@@ -840,6 +875,7 @@ if (event.type === "done") {
             </div>
           ) : messages.map((message) => (
             <AdminMessage
+              activity={activity?.messageId === message.id ? activity : null}
               key={message.id}
               message={message}
               onRetry={blockedProvider ? null : retryMessage}
@@ -857,13 +893,13 @@ if (event.type === "done") {
             </p>
           ) : null}
 
-          {contextStatus && <p className={styles.contextStatus} role="status">{contextStatus}</p>}
           {historyReady ? (
             <AdminAssistantComposer
               key={activeSessionId}
               value={input}
               onChange={setInput}
               onSend={sendMessage}
+              onStop={cancelActiveRequest}
               busy={busy}
               disabled={blockedProvider}
               provider={provider}

@@ -1,6 +1,6 @@
 {
   "assistantSettingsAi": {
-    "maxOutputTokens": 10000
+    "maxOutputTokens": 16384
   },
   "theme": {
     "admin": {

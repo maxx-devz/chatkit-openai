@@ -40,6 +40,38 @@ class VisualOutputs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ctx.artifacts),1)
         ctx.db.execute.assert_not_awaited()  # Widget persistence belongs to ChatKit's existing store.
 
+    async def test_interactive_output_roundtrip_and_invalid_definition_fallback(self):
+        content = {
+            "summary": "Synthetic client hours.",
+            "table": {"columns": ["Date", "Hours"], "rows": [["2026-12-03", 5], ["2026-12-03", None]]},
+            "layoutHtml": '<main><div id="aoc-table"></div><p>sk-proj-abcdef012345678901234</p></main>',
+            "interaction": {
+                "version": 1, "table": True,
+                "date": {"column": 0, "start": "2026-12-03", "end": "2026-12-03"},
+                "metrics": [{"label": "Filtered hours", "op": "sum", "column": 1}],
+                "calculations": [{"label": "Share", "formula": ["metric:0", 100, "/"]}],
+            },
+        }
+        ctx = context()
+        emit = AsyncMock()
+        result = await create_output(ctx, "Interactive fixture", "report", json.dumps(content), emit)
+        emitted = emit.call_args.args[0].model_dump(mode="json")["children"][2]["onClickAction"]["payload"]["output"]
+        saved = json.loads(emitted["content"])
+        self.assertTrue(result["interactive"])
+        self.assertEqual(saved["table"]["rows"][1][-1], None)
+        self.assertEqual(saved["interaction"]["metrics"][0]["column"], 1)
+        self.assertIn("aoc-table", saved["layoutHtml"])
+        self.assertNotIn("sk-proj-abcdef012345678901234", saved["layoutHtml"])
+        ctx.db.execute.return_value = SimpleNamespace(fetchone=AsyncMock(return_value={"output": emitted}))
+        reopened = await read_output(ctx, result["output_id"])
+        self.assertEqual(reopened["output"]["content"]["interaction"], saved["interaction"])
+
+        content["interaction"]["calculations"][0]["formula"] = ["window.parent"]
+        result = await create_output(ctx, "Fallback fixture", "report", json.dumps(content), emit)
+        emitted = emit.call_args.args[0].model_dump(mode="json")["children"][2]["onClickAction"]["payload"]["output"]
+        self.assertFalse(result["interactive"])
+        self.assertNotIn("layoutHtml", json.loads(emitted["content"]))
+
     async def test_missing_values_remain_missing(self):
         data=report();data["charts"][0]["series"][0]["values"]=[None,0]
         emit=AsyncMock();await create_output(context(),"Coverage","report",json.dumps(data),emit)

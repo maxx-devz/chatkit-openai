@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import globalSettings from "../chatkit_backend/global-settings.json" with { type: "json" };
 import {pathToFileURL} from "node:url";
 import path from "node:path";
+import {adminResponseBudget} from "../lib/admin-response-budget.js";
 import {ADMIN_RECORD_TOOL} from "../lib/admin-assistant-records.js";
 import {ADMIN_VISUAL_TOOL,parseAdminVisual} from "../lib/admin-assistant-visuals.js";
 const origin="https://portal.example";
@@ -37,7 +38,7 @@ async function fixture({denied=false,events,providerId="openai",evidence=null,re
   globalThis[Symbol.for(key)]=f;
   const stub="const f=globalThis[Symbol.for("+JSON.stringify(key)+")];export default f.OpenAI;"+Object.keys(f).filter(n=>n!=="OpenAI").map(n=>"export const "+n+"=f."+n+";").join("");
   const stubUrl="data:text/javascript;base64,"+Buffer.from(stub).toString("base64");
-  const real=new Set(["@/lib/request-security","@/lib/admin-response-stream","@/lib/sensitive-text","@/lib/admin-assistant-files","@/lib/admin-assistant-visuals","@/lib/admin-assistant-widgets","@/lib/admin-hour-widget","@/lib/admin-website-evidence","@/lib/admin-assistant-context","@/lib/admin-saved-outputs"]);
+  const real=new Set(["@/lib/request-security","@/lib/admin-response-stream","@/lib/admin-response-budget","@/lib/admin-report-datasets","@/lib/sensitive-text","@/lib/admin-assistant-files","@/lib/admin-assistant-visuals","@/lib/admin-assistant-widgets","@/lib/admin-hour-widget","@/lib/admin-website-evidence","@/lib/admin-assistant-context","@/lib/admin-saved-outputs"]);
   let code=await readFile(new URL("../app/api/admin/assistant/route.js",import.meta.url),"utf8");
   code=code.replace(/from (["'])([^"']+)\1/g,(match,_quote,spec)=>{
     if(spec==="@/chatkit_backend/global-settings.json")return "from "+JSON.stringify(new URL("../chatkit_backend/global-settings.json",import.meta.url).href);
@@ -68,7 +69,7 @@ test("actual admin route validates and emits the selected widget, using the site
 test("normal chat exposes source and automatic output tools but still permits a plain reply",async()=>{
  const f=await fixture({events:[{type:"response.output_text.delta",delta:"Fixture reply"},{type:"response.completed",response:{usage:{input_tokens:3,output_tokens:2}}}]});
  try{const response=await f.route.POST(request({messages:[{role:"user",content:"Hello"}]}));const text=await response.text();
- assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,globalSettings.assistantSettingsAi.maxOutputTokens);assert.ok(f.state.calls[0].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));assert.ok(f.state.calls[0].tools.some(tool=>tool.name==="read_portal_client"));assert.doesNotMatch(text,/"type":"dashboard"/);}
+ assert.match(text,/Fixture reply/);assert.equal(f.state.calls[0].max_output_tokens,adminResponseBudget({prompt:"Hello",provider:{id:"openai",model:"configured-fixture-model"},ceiling:globalSettings.assistantSettingsAi.maxOutputTokens}).tokens);assert.ok(f.state.calls[0].tools.some(tool=>tool.name===ADMIN_VISUAL_TOOL));assert.ok(f.state.calls[0].tools.some(tool=>tool.name==="read_portal_client"));assert.doesNotMatch(text,/"type":"dashboard"/);}
  finally{f.cleanup();}
 });
 test("multipart attachment is included only in this authorised request; model output and usage remain scoped",async()=>{
@@ -239,7 +240,7 @@ test("invalid saved output input is rejected before a paid request",async()=>{
 test("the read deadline stops later calls in a batch and preserves a synthesis turn",async t=>{
  t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-02T00:00:00Z")});
  let reads=0;
- const f=await fixture({retrieval:{enabled:true,read:async()=>{reads++;t.mock.timers.tick(36000);return {available:true,name:"Alpha"};}},turns:[
+ const f=await fixture({retrieval:{enabled:true,read:async()=>{reads++;t.mock.timers.tick(61000);return {available:true,name:"Alpha"};}},turns:[
   makeTurn(makeRead("read-before-deadline"),makeRead("read-after-deadline","tasks")),makeTurn(makeVisual()),
  ]});
  try{

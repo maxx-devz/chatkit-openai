@@ -9,6 +9,8 @@ import { databasePool } from '@/lib/database';
 import { startIntegrationRun, finishIntegrationRun } from '@/lib/integration-run-audit';
 import { openaiIssue } from "@/lib/openai-issues";
 import { consumeAdminResponse } from "@/lib/admin-response-stream";
+import { createAdminReportDatasets } from "@/lib/admin-report-datasets";
+import { adminResponseBudget, adminRecoveryTokens, adminStreamDiagnostic } from "@/lib/admin-response-budget";
 import { readAdminAssistantRequest, adminFileInput } from "@/lib/admin-assistant-files";
 import { adminVisualTool, adminVisualInstructions, parseAdminVisual, adminWidgetNotice } from "@/lib/admin-assistant-visuals";
 import { widgetById, activeWidget } from "@/lib/admin-assistant-widgets";
@@ -44,14 +46,15 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE_LENGTH = 12000;
 const MAX_TOTAL_LENGTH = 50000;
 const MAX_UPSTREAM_MESSAGES = 13;
 const MAX_MODEL_ROUNDS = 6;
-const SOURCE_WINDOW_MS = 35_000;
+const SOURCE_WINDOW_MS = 60_000;
+const REQUEST_WINDOW_MS = 280_000;
 const FINAL_MODEL_ROUND = MAX_MODEL_ROUNDS - 1;
 
 const { maxOutputTokens } = globalSettings.assistantSettingsAi;
@@ -136,10 +139,9 @@ function diagnostic(error, model, provider = resolveAiProvider()) {
   return {
     provider: provider.id,
     category: "ai_provider_error",
-    code: typeof error?.code === "string" ? error.code : "",
+    code: openaiIssue(error, provider.id).code,
     httpStatus: Number.isInteger(error?.status) ? error.status : undefined,
-    requestId: error?.request_id || error?._request_id || "",
-    model,
+    model: /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model) ? model : "",
   };
 }
 
@@ -273,7 +275,10 @@ async function auditPOST(request) {
     const model = provider.model;
 
     const requestStarted = Date.now();
-    const requestSignal=AbortSignal.any([request.signal,AbortSignal.timeout(50_000)]);
+    const deadlineSignal = AbortSignal.timeout(REQUEST_WINDOW_MS);
+    const upstreamController = new AbortController();
+    const requestSignal = AbortSignal.any([request.signal, deadlineSignal, upstreamController.signal]);
+    const budget = adminResponseBudget({ prompt: messages.at(-1).content, widgetType, provider, ceiling: maxOutputTokens });
     const sourceSignal=AbortSignal.any([request.signal,AbortSignal.timeout(SOURCE_WINDOW_MS)]);
     const secrets = [...environmentSecrets(), provider.apiKey];
     const savedOutputs = createAdminSavedOutputs(body?.savedOutputs, secrets);
@@ -313,14 +318,14 @@ async function auditPOST(request) {
     if (expandedContext) tools.push(ADMIN_RECORD_TOOL);
     await resolveAdminContext(request.headers); // Recheck after context loading.
 
-    // The SDK respects Retry-After and applies bounded backoff for eligible
-    // temporary 429/503 responses. Keep the overall route deadline below Vercel's limit.
+    // Keep retries explicit so interruptions cannot multiply provider calls.
     const openai = new OpenAI({ apiKey: provider.apiKey, baseURL: provider.baseURL,
-      defaultHeaders: provider.defaultHeaders, maxRetries: provider.id === "openrouter" ? 0 : 2 });
+      defaultHeaders: provider.defaultHeaders, maxRetries: 0 });
     let result;
     const rounds=[];
     const sourceReads = [];
     const readCache = new Map();
+    const reportDatasets = createAdminReportDatasets();
     const sourceDeadline = requestStarted + SOURCE_WINDOW_MS;
     let readWindowClosed = false;
     const startedAt = new Date().toISOString();
@@ -329,48 +334,79 @@ async function auditPOST(request) {
     const runId = await startIntegrationRun(databasePool, { source: provider.id,
       operation: 'admin_assistant', actorUserId: admin.id,
       clientId: selectedClient?.id || null, portalArea: 'aoc_admin' });
-    const upstreamController = new AbortController();
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      upstreamController.abort(new Error("Admin assistant request timed out."));
-    }, 50_000);
-    requestSignal.addEventListener(
-      "abort",
-      () => upstreamController.abort(requestSignal.reason),
-      { once: true },
-    );
+    const generationOptions = runtimeGenerationOptions(provider);
+    // Experiments use direct OpenAI and the first turn without workspace data.
+    const enableReasoningSummaries = body.reasoningPreview === true && process.env.NODE_ENV === "development"
+      && process.env.AOC_ADMIN_REASONING_PREVIEW === "1"
+      && !process.env.VERCEL
+      && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname)
+      && approvedOpenAI && !selectedClient && !retrieval.target && !retrieval.context?.directHubstaffTasks?.length
+      && !retrieval.context?.mentionedClients?.length && !attachments.length && !savedOutputs.catalog.length
+      && messages.length === 1
+      && /^gpt-(?:6-luna|6\.2-(?:astra|sol)|6\.1-(?:sol|terra))(?:-\d{4}-\d{2}-\d{2})?$/.test(model)
+      && generationOptions.reasoning?.effort !== "none";
     const parameters = {
-          model,
-          ...runtimeGenerationOptions(provider),
-          instructions: appendPreparedInstructions(
-            [ADMIN_ASSISTANT_INSTRUCTIONS, clientContext, ADMIN_RETRIEVAL_INSTRUCTIONS,
-              adminVisualInstructions(widgetType), `Current UTC time: ${new Date().toISOString()}.`].join("\n\n"),
-            prepared.instructions,
-          ),
-          input,
-          max_output_tokens: maxOutputTokens,
-          stream: true,
-          store: false,
-          tools,
-          tool_choice: "auto",
-          ...(provider.id==="openai"?{include:["reasoning.encrypted_content"]}:{}),
-          ...(provider.id==="openai" ? {parallel_tool_calls:false} : {}),
-        };
-    const callModel=()=>openai.responses.create(parameters,{signal:upstreamController.signal}).withResponse();
+      model,
+      ...generationOptions,
+      instructions: appendPreparedInstructions(
+        [ADMIN_ASSISTANT_INSTRUCTIONS, clientContext, ADMIN_RETRIEVAL_INSTRUCTIONS,
+          adminVisualInstructions(widgetType), `Current UTC time: ${new Date().toISOString()}.`].join("\n\n"),
+        prepared.instructions,
+      ),
+      input,
+      max_output_tokens: budget.tokens,
+      stream: true,
+      store: false,
+      tools,
+      tool_choice: "auto",
+      ...(provider.id === "openai" ? { include: ["reasoning.encrypted_content"], parallel_tool_calls: false } : {}),
+    };
+    async function callModel(round, options = parameters) {
+      requestSignal.throwIfAborted();
+      const current = { startedAt: new Date().toISOString(), usage: null,
+        requestId: rounds.length === 0 ? requestId : randomUUID(), tokens: options.max_output_tokens,
+        attempt: rounds.length + 1, round };
+      rounds.push(current);
+      try {
+        const upstream = await openai.responses.create(round === 0 && enableReasoningSummaries
+          ? {
+              ...options,
+              input: input.slice(-1),
+              instructions: "Answer the supplied question directly. Use only information provided in the question and general knowledge.",
+              reasoning: { ...options.reasoning, summary: "concise" },
+              tools: [],
+              tool_choice: "none",
+            }
+          : options, {
+          signal: requestSignal,
+        }).withResponse();
+        return { ...upstream, current };
+      } catch (error) {
+        current.failureCode = deadlineSignal.aborted ? "admin_reply_timeout" : openaiIssue(error, provider.id).code;
+        console.warn("Admin assistant provider response ended", {
+          ...adminStreamDiagnostic(error, {
+            model, tokens: current.tokens, round, elapsedMs: Date.now() - requestStarted,
+            reference: requestId, attempt: current.attempt, phase: round ? "continuation" : "initial_response",
+          }),
+          code: current.failureCode,
+        });
+        throw error;
+      }
+    }
     try {
       requestSignal.throwIfAborted();
-      result=await callModel();
+      result = await callModel(0);
     } catch (error) {
-      clearTimeout(timeout);
+      const code = deadlineSignal.aborted ? "admin_reply_timeout" : openaiIssue(error, provider.id).code;
       const audits = await Promise.allSettled([
-        recordAdminUsage(startedAt, null, { code: openaiIssue(error, provider.id).code, model, provider,
+        recordAdminUsage(startedAt, null, { code, model, provider,
           actorUserId: admin.id, clientId: selectedClient?.id || null, requestId }),
-        finishIntegrationRun(databasePool, runId, { status: 'failed', errorCode: 'connection_unavailable' }),
+        finishIntegrationRun(databasePool, runId, { status: 'failed', errorCode: code }),
       ]);
       for (const audit of audits) if (audit.status === 'rejected') {
         console.error('Admin AI failure audit failed', { code: audit.reason?.code || 'audit_error' });
       }
+      if (deadlineSignal.aborted) throw Object.assign(new Error("Admin assistant deadline reached"), { code });
       throw error;
     }
 
@@ -386,20 +422,33 @@ async function auditPOST(request) {
         try {
           sendLine(controller, {
             type: "status",
-            phase: "thinking",
-            message: "Thinking...",
+            phase: enableReasoningSummaries ? "reasoning_preview" : "thinking",
           });
 
-          let finalRound = false, operationalLookups = 0;
+          let finalRound = false, operationalLookups = 0, recovered = false;
           for (let round = 0; round < MAX_MODEL_ROUNDS; round++) {
-            const current = {startedAt: new Date().toISOString(), usage: null,
-              requestId: round === 0 ? requestId : randomUUID()};
-            rounds.push(current);
+            phase = round === 0 ? "initial_response" : "continuation";
+            const current = result.current;
             const pending = [];
-            let previewNotice = "", newReads = 0;
-            const turn = await consumeAdminResponse(result.data, {
+            let previewNotice = "", newReads = 0, lastProvisionalAt = -Infinity;
+            const handlers = {
+              onProgress: stage => sendLine(controller, { type: "status", phase: stage }),
+              onProvisional: approvedOpenAI ? async text => {
+                if (text && Date.now() - lastProvisionalAt < 180) return;
+                requestSignal.throwIfAborted();
+                await resolveAdminContext(request.headers);
+                requestSignal.throwIfAborted();
+                lastProvisionalAt = Date.now();
+                sendLine(controller, { type: "provisional", text });
+              } : undefined,
+              onReasoningSummary: enableReasoningSummaries && round === 0 ? async text => {
+                requestSignal.throwIfAborted();
+                await resolveAdminContext(request.headers);
+                requestSignal.throwIfAborted();
+                sendLine(controller, { type: "reasoning_summary", text });
+              } : undefined,
               knownSecrets: secrets,
-              onUsage: value => {usage = value; current.usage = value;},
+              onUsage: value => { usage = value; current.usage = value; },
               onTool: async item => {
                 const operationalLookup = item.name === ADMIN_RECORD_TOOL.name;
                 const allowedTool = operationalLookup ? expandedContext
@@ -450,7 +499,9 @@ async function auditPOST(request) {
                   if (item.name === ADMIN_CLIENT_READ) sourceReads.push({command, available: value?.available === true, partial: value?.partial === true});
                 }
                 if (item.name === ADMIN_CLIENT_READ && command?.operation === "website") retrieval.website = value;
-                pending.push({type: "function_call_output", call_id: item.call_id, output: JSON.stringify(value)});
+                const evidence = item.name === ADMIN_CLIENT_READ && budget.kind !== "chat"
+                  ? reportDatasets.summarize(value) : value;
+                pending.push({type: "function_call_output", call_id: item.call_id, output: JSON.stringify(evidence)});
               },
               onDeferredVisual: item => {
                 if (!item.call_id) throw Object.assign(new Error("Invalid output call."), {code: "invalid_dashboard"});
@@ -459,7 +510,7 @@ async function auditPOST(request) {
               },
               onVisual: async item => {
                 await resolveAdminContext(request.headers);
-                let output = parseAdminVisual(item, widgetType, secrets);
+                let output = parseAdminVisual(item, widgetType, secrets, reportDatasets);
                 const issue = output.kind === "html" && retrieval.requiresWebsite && !retrieval.website?.available && !attachments.length
                   ? "The existing website reference could not be verified. Read its registered website or provide an approved screenshot before recreating current business content."
                   : websitePreviewIssue(output, retrieval.website, messages.at(-1).content);
@@ -473,7 +524,40 @@ async function auditPOST(request) {
                 await resolveAdminContext(request.headers);
                 sendLine(controller, {type: "delta", delta: previewNotice || delta});
               },
-            });
+            };
+            let turn;
+            try {
+              turn = await consumeAdminResponse(result.data, handlers);
+            } catch (error) {
+              const timedOut = deadlineSignal.aborted || openaiIssue(error, provider.id).code === "admin_reply_timeout";
+              if (error.termination || timedOut) {
+                current.failureCode = timedOut ? "admin_reply_timeout" : openaiIssue(error, provider.id).code;
+                const elapsedMs = Date.now() - requestStarted;
+                console.warn("Admin assistant provider response ended", {
+                  ...adminStreamDiagnostic(error, {
+                    model, tokens: current.tokens, round, elapsedMs, reference: requestId,
+                    attempt: current.attempt, phase,
+                  }),
+                  code: current.failureCode,
+                });
+                const retryTokens = recovered || requestSignal.aborted ? null
+                  : adminRecoveryTokens(error.termination, budget, current.tokens, REQUEST_WINDOW_MS - elapsedMs);
+                if (retryTokens !== null) {
+                  await resolveAdminContext(request.headers);
+                  recovered = true;
+                  sendLine(controller, { type: "provisional", text: "", resetSummary: true });
+                  sendLine(controller, { type: "status", phase: "retrying" });
+                  result = await callModel(round, {
+                    ...parameters, max_output_tokens: retryTokens,
+                    instructions: parameters.instructions
+                      + "\nReturn one concise completed response. Reuse available report data references and omit code or redundant rows.",
+                  });
+                  round--;
+                  continue;
+                }
+              }
+              throw error;
+            }
             if (!turn.hasReads) break;
             if (finalRound || round === FINAL_MODEL_ROUND) {
               sendLine(controller, {type: "delta", delta: "Some requested information remains unverified. The assistant did not complete a summary of the available source evidence in this response."});
@@ -489,18 +573,12 @@ async function auditPOST(request) {
               parameters.instructions += "\nFinish using the available evidence. Create the requested preview when supported and state any remaining gaps.";
             }
             if (operationalLookups >= 2) parameters.tools = parameters.tools.filter(tool => tool.name !== ADMIN_RECORD_TOOL.name);
-            try {
-              phase = "continuation";
-              result = await callModel();
-            }
-            catch (error) {
-              rounds.push({startedAt: new Date().toISOString(), usage: null, requestId: randomUUID()});
-              throw error;
-            }
+            phase = "continuation";
+            result = await callModel(round + 1);
           }
         } catch (error) {
           const accessStatus = error?.publicDetails?.status;
-          const code = timedOut ? "admin_reply_timeout"
+          const code = deadlineSignal.aborted ? "admin_reply_timeout"
             : accessStatus === 401 || accessStatus === 403 ? "admin_reply_access_denied"
               : phase === "record_lookup" ? "admin_lookup_failed" : null;
           failure = !code && error?.code === "invalid_dashboard"
@@ -511,11 +589,10 @@ async function auditPOST(request) {
           }
           if (expandedContext) console.error("Admin assistant stream failed", {reference: requestId, phase, code: failure.code});
         } finally {
-          clearTimeout(timeout);
           try {
             let auditFailure;
             for(const entry of rounds.length?rounds:[{startedAt,usage,requestId}]){
-              try{await recordAdminUsage(entry.startedAt,entry.usage,{code:failure?.code||"ready",model,provider,actorUserId:admin.id,clientId:selectedClient?.id||null,requestId:entry.requestId});}catch(error){auditFailure||=error;}
+              try{await recordAdminUsage(entry.startedAt,entry.usage,{code:entry.failureCode||failure?.code||"ready",model,provider,actorUserId:admin.id,clientId:selectedClient?.id||null,requestId:entry.requestId});}catch(error){auditFailure||=error;}
             }
             if(auditFailure)throw auditFailure;
           } catch (auditError) {
@@ -536,12 +613,13 @@ async function auditPOST(request) {
           }
         }
       },
+      cancel() { upstreamController.abort(); },
     });
 
     return new Response(stream, { headers: streamHeaders() });
   } catch (error) {
-    const model = typeof body?.model === "string" ? body.model.slice(0, 120) : "";
     provider ||= resolveAiProvider();
+    const model = provider.model;
     console.error("Admin assistant request failed", diagnostic(error, model, provider));
     if (error?.publicDetails) return adminErrorResponse(error);
     const attachmentIssue = requestSecurityErrorResponse(error);

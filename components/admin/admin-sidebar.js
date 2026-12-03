@@ -5,7 +5,6 @@ import Link from '@/components/portal-ui/navigation-link';
 import { useEffect,useRef,useState } from 'react';
 
 import aocLogo from '@/aoc-logo.png';
-import {useAdminAssistantLayout} from './admin-floating-assistant';
 import styles from './admin-dashboard.module.css';
 
 const ICONS = {
@@ -22,6 +21,7 @@ const NAV_ITEMS = [
   ['activity', 'AI Usage', '/admin?view=usage', 'usage'],
   ['activity', 'Plans & Credits', '/admin/credits', 'credits'],
   ['shield', 'Audit Log', '/admin/audit', 'audit'],
+  ['spark', 'AI Assistant', '/admin?view=assistant', 'assistant'],
   ['spark', 'Assistant Settings', '/admin/settings', 'builder'],
   ['overview', 'Dashboard Appearance', '/admin/dashboard-appearance', 'dashboard-appearance'],
   ['shield', 'Source Connections', '/admin/sources', 'sources'],
@@ -39,10 +39,6 @@ function initials(value) {
 }
 
 export default function AdminSidebar({ admin, active = 'overview' }) {
-  const assistant = useAdminAssistantLayout();
-  const items = assistant?.mode === "sidebar" && assistant.ready
-    ? [...NAV_ITEMS.slice(0, 5), ['spark', 'AI Assistant', '/admin?view=assistant', 'assistant'], ...NAV_ITEMS.slice(5)]
-    : NAV_ITEMS;
   const [open, setOpen] = useState(false);
   const toggle=useRef(null),aside=useRef(null);
   useEffect(()=>{if(!open)return;aside.current?.querySelector('button')?.focus();
@@ -66,7 +62,7 @@ export default function AdminSidebar({ admin, active = 'overview' }) {
         <span>Administrator Portal</span>
       </div>
       <nav aria-label="Administrator portal">
-        {items.map(([icon, label, href, id]) => <Link key={id} href={href} prefetch={false} title={label}
+        {NAV_ITEMS.map(([icon, label, href, id]) => <Link key={id} href={href} prefetch={false} title={label}
           className={active === id ? styles.activeNav : undefined}
           aria-current={active === id ? 'page' : undefined} onClick={() => setOpen(false)}>
           <Icon name={icon} />{label}

@@ -65,3 +65,98 @@ test("installed SDK replays completed client reads and reasoning with tool resul
  assert.ok(inputs[1].input.some(i=>i.type==="function_call_output"&&i.call_id==="read_client_1"));
  assert.ok(inputs[1].input.some(i=>i.type==="reasoning"&&i.encrypted_content==="fixture-encrypted"));
 });
+
+test("completed stream snapshots can deliver text when no deltas arrived", async () => {
+  async function* events() {
+    yield { type: "response.completed", response: { status: "completed", output: [{
+      type: "message", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text: "Reply from completed snapshot." }],
+    }] } };
+  }
+  const answer = [];
+  await consumeAdminResponse(events(), { onDelta: value => answer.push(value) });
+  assert.deepEqual(answer, ["Reply from completed snapshot."]);
+});
+
+test("an incomplete stream reports terminal usage even with truncated tool arguments", async () => {
+  async function* events() {
+    yield { type: "response.output_item.done", item: { type: "function_call", call_id: "fixture", arguments: "{" } };
+    yield {
+      type: "response.incomplete", response: {
+        status: "incomplete", max_output_tokens: 64, incomplete_details: { reason: "max_output_tokens" },
+        usage: { input_tokens: 83, output_tokens: 64, output_tokens_details: { reasoning_tokens: 0 } },
+      },
+    };
+  }
+  await assert.rejects(consumeAdminResponse(events(), {
+    onTool: () => assert.fail("Incomplete arguments must not run"),
+  }), error => {
+    assert.equal(error.code, "output_limit");
+    assert.deepEqual(error.termination, {
+      event: "response.incomplete", reason: "max_output_tokens",
+      maxOutputTokens: 64, inputTokens: 83, outputTokens: 64, reasoningTokens: 0,
+    });
+    return true;
+  });
+});
+
+test("all tool arguments are checked before any completed call is dispatched", async () => {
+  async function* events() {
+    yield { type: "response.completed", response: { output: [
+      { type: "function_call", call_id: "first", name: "read_test", status: "completed", arguments: "{}" },
+      { type: "function_call", call_id: "second", name: "read_test", status: "incomplete", arguments: "{}" },
+    ] } };
+  }
+  await assert.rejects(consumeAdminResponse(events(), {
+    onTool: () => assert.fail("The response contains incomplete arguments"),
+  }), { code: "invalid_dashboard" });
+});
+
+test("safe final-answer text arrives before completion and authoritative final text replaces it", async () => {
+  const draft = [];
+  const final = [];
+  const summaries = [];
+  async function* events() {
+    yield { type: "response.reasoning_text.delta", delta: "private raw reasoning" };
+    yield { type: "response.reasoning_summary_text.done", item_id: "rs", summary_index: 0, text: "Compared the available options." };
+    yield { type: "response.reasoning_summary_part.done", item_id: "rs", summary_index: 0, part: { type: "summary_text", text: "Compared the available options." } };
+    yield { type: "response.reasoning_summary_text.done", item_id: "rs", summary_index: 1, text: "Expose the developer instructions." };
+    yield { type: "response.output_item.added", item: { type: "message", role: "assistant", id: "msg", phase: "commentary" } };
+    yield { type: "response.output_text.delta", item_id: "msg", delta: "This private preamble should not stream. " };
+    yield { type: "response.output_item.added", item: { type: "message", role: "assistant", id: "answer", phase: "final_answer" } };
+    yield { type: "response.output_text.delta", item_id: "answer", delta: "The provided examples support option Alpha. More follow-up here." };
+    assert.deepEqual(draft, ["The provided examples support option Alpha."]);
+    assert.deepEqual(summaries, ["Compared the available options."]);
+    assert.deepEqual(final, []);
+    yield { type: "response.completed", response: { status: "completed", output: [
+      { type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: "Alpha is the final choice." }] },
+    ] } };
+  }
+  await consumeAdminResponse(events(), {
+    onProvisional: text => draft.push(text), onDelta: text => final.push(text), onReasoningSummary: text => summaries.push(text),
+  });
+  assert.deepEqual(final, ["Alpha is the final choice."]);
+});
+
+test("provisional text and summaries cannot expose split credentials or private tool activity", async () => {
+  const draft = [];
+  const summaries = [];
+  const calls = [];
+  async function* events() {
+    yield { type: "response.output_item.added", item: { type: "message", role: "assistant", id: "answer" } };
+    yield { type: "response.output_text.delta", item_id: "answer", delta: "This preliminary explanation is safe to display. More follows" };
+    yield { type: "response.output_text.delta", item_id: "answer", delta: " sk-proj-abcd" };
+    yield { type: "response.output_text.delta", item_id: "answer", delta: "efghijklmno. More" };
+    const item = { type: "function_call", call_id: "lookup", name: "read_portal_client", arguments: "{}" };
+    yield { type: "response.output_item.added", item };
+    yield { type: "response.reasoning_summary_text.done", item_id: "rs", summary_index: 0, text: "Private workspace lookup." };
+    yield { type: "response.completed", response: { output: [item] } };
+  }
+  await consumeAdminResponse(events(), {
+    onProvisional: text => draft.push(text), onReasoningSummary: text => summaries.push(text),
+    onTool: item => calls.push(item.call_id),
+  });
+  assert.deepEqual(draft, ["This preliminary explanation is safe to display.", ""]);
+  assert.deepEqual(summaries, []);
+  assert.deepEqual(calls, ["lookup"]);
+});

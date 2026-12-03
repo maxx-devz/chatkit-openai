@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "@/components/portal-ui/navigation-link";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import aocIcon from "@/aoc-icon.png";
@@ -28,8 +29,11 @@ function layoutKey(adminId) {
   return `aoc-assistant-layout:${adminId}`;
 }
 
-export function AdminAssistantDockButton() {
+export function AdminAssistantDockButton({ onAssistantPage }) {
   const layout = useAdminAssistantLayout();
+  if (layout?.issue && !layout.ready && !onAssistantPage) {
+    return <Link href={SIDEBAR_ROUTE} prefetch={false} className={styles.openButton}>Open AI Assistant</Link>;
+  }
   if (layout?.mode !== "dock" || !layout.ready || layout.open) return null;
   return <button type="button" id="open-admin-ai-dock" className={styles.openButton} onClick={layout.show}
     aria-controls="aoc-floating-assistant">Open AI Assistant</button>;
@@ -38,9 +42,17 @@ export function AdminAssistantDockButton() {
 export function AdminAssistantPage() {
   const layout = useAdminAssistantLayout();
   return <div ref={layout?.setSidebarSlot} className={styles.sidebarSlot}>
-    {!layout?.ready ? <p role="status">Checking assistant access...</p> : layout.mode !== "sidebar" && (
-      <button type="button" className={styles.openButton} onClick={layout.show}>Open AI Assistant</button>
-    )}
+    {!layout ? <p role="alert">The assistant could not initialize. Reload this page to try again.</p>
+      : layout.issue && !layout.ready ? (
+        <div className={styles.accessNotice}>
+          <p role="alert">{layout.issue.message}</p>
+          {layout.issue.signIn && <Link href="/login" prefetch={false} className={styles.openButton}>Sign in</Link>}
+          <button type="button" className={styles.openButton} onClick={layout.show}>Retry assistant access</button>
+        </div>
+      ) : !layout.ready ? <p role="status">Checking assistant access...</p>
+        : layout.mode !== "sidebar" && !layout.open && (
+          <button type="button" className={styles.openButton} onClick={layout.show}>Open AI Assistant</button>
+        )}
   </div>;
 }
 
@@ -53,10 +65,15 @@ export default function AdminFloatingAssistant({ children }) {
   const [context, setContext] = useState(null), [open, setOpen] = useState(false), [maximized, setMaximized] = useState(false);
   const [view, setView] = useState({ width: 1024, height: 768 });
   const [launcher, setLauncher] = useState({ x: 20, y: 680 }), [position, setPosition] = useState({ x: 20, y: 20 });
-  const [error, setError] = useState("");
+  const [issue, setIssue] = useState(null);
+  const refreshAccess = useRef(null);
   const request = useRef(null), drag = useRef(null), suppressClick = useRef(false), initialized = useRef("");
   const launcherRef = useRef(null), panel = useRef(null);
   const size = windowSize(view);
+  const attachSidebarSlot = useCallback((slot) => {
+    setSidebarSlot(slot);
+    if (slot) setOpen(true);
+  }, []);
   const adminId = context?.admin.id;
   const sidebar = mode === "sidebar";
   const dock = mode === "dock";
@@ -74,15 +91,41 @@ export default function AdminFloatingAssistant({ children }) {
     const mount = document.createElement("div");
     mount.className = styles.host;
     const refresh = async () => {
-      request.current?.abort(); const controller = new AbortController(); request.current = controller;
+      if (request.current) return;
+      const controller = new AbortController();
+      const timeout = AbortSignal.timeout(15000);
+      request.current = controller;
+      setIssue(null);
       try {
-        const response = await fetch("/api/admin/assistant/context", { credentials: "same-origin", cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
-        if (response.status === 401 || response.status === 403) { if (active) { setContext(null); setOpen(false); } return; }
-        const data = await response.json();
-        if (!response.ok || !data.admin?.id || !Array.isArray(data.clients)) throw new Error("The assistant's admin context could not be loaded.");
+        const response = await fetch("/api/admin/assistant/context", {
+          credentials: "same-origin", cache: "no-store",
+          signal: AbortSignal.any([controller.signal, timeout]),
+        });
         if (!active || controller.signal.aborted) return;
-        setHost(mount); setContext(data); setError("");
+
+        if (response.status === 401 || response.status === 403) {
+          initialized.current = "";
+          setContext(null);
+          setOpen(false);
+          setIssue(response.status === 401
+            ? { signIn: true, message: "Sign in again to open the Admin Assistant." }
+            : { message: "This account does not have active access to the Admin Assistant." });
+          return;
+        }
+        if (!response.ok) {
+          setIssue({ message: "Assistant access could not be checked (HTTP " + response.status + ")." });
+          return;
+        }
+        const data = await response.json().catch(() => null);
+        if (!active || controller.signal.aborted) return;
+        if (!data?.admin?.id || !Array.isArray(data.clients)) {
+          setIssue({ message: timeout.aborted
+            ? "The assistant access check timed out."
+            : "The assistant returned an invalid access response." });
+          return;
+        }
+        setHost(mount);
+        setContext(data);
         if (initialized.current !== data.admin.id) {
           initialized.current = data.admin.id;
           const nextView = viewport();
@@ -99,18 +142,26 @@ export default function AdminFloatingAssistant({ children }) {
           const next = clampPoint(point, nextView);
           setView(nextView); setLauncher(next); setPosition(windowPoint(next, nextView)); setMaximized(false);
         }
-      } catch { if (active && !controller.signal.aborted) setError("Assistant context is temporarily unavailable. Reopen the window to retry."); }
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setIssue({ message: timeout.aborted
+            ? "The assistant access check timed out."
+            : "Could not connect to verify assistant access." });
+        }
+      } finally {
+        if (request.current === controller) request.current = null;
+      }
     };
-    const show = () => { setOpen(true); void refresh(); };
     const resize = () => {
       const next = viewport(); setView(next); setLauncher(current => clampPoint(current, next));
       setPosition(current => clampPoint(current, next, windowSize(next)));
     };
+    refreshAccess.current = refresh;
     void refresh();
-    window.addEventListener("aoc:open-admin-assistant", show);
     window.addEventListener("focus", refresh);
     window.addEventListener("resize", resize); window.visualViewport?.addEventListener("resize", resize);
-    return () => { active = false; mount.remove(); request.current?.abort(); window.removeEventListener("aoc:open-admin-assistant", show);
+    return () => { active = false; mount.remove(); request.current?.abort(); request.current = null;
+      refreshAccess.current = null;
       window.removeEventListener("focus", refresh); window.removeEventListener("resize", resize); window.visualViewport?.removeEventListener("resize", resize); };
   }, []);
 
@@ -119,7 +170,8 @@ export default function AdminFloatingAssistant({ children }) {
   }, [visible, adminId, mode, modalDock]);
 
   function show() {
-    window.dispatchEvent(new Event("aoc:open-admin-assistant"));
+    setOpen(true);
+    if (!initialized.current || issue) void refreshAccess.current?.();
   }
 
   function changeLayout(next) {
@@ -183,7 +235,7 @@ export default function AdminFloatingAssistant({ children }) {
     else minimize();
   }
 
-  return <LayoutContext.Provider value={{ mode, open, ready: Boolean(context), show, setSidebarSlot }}>
+  return <LayoutContext.Provider value={{ mode, open, ready: Boolean(context), issue, show, setSidebarSlot: attachSidebarSlot }}>
     <div className={styles.workspace} data-dock-open={dock && visible && Boolean(context)}>
       <div className={styles.page} inert={modalDock && visible && Boolean(context)}>{children}</div>
       <div ref={windowSlot} className={styles.windowSlot} />
@@ -219,7 +271,7 @@ export default function AdminFloatingAssistant({ children }) {
             onClick={minimize}>{dock ? "×" : "—"}</button>}
         </div>
       </header>
-      {error && <p role="status" className={styles.warning}>{error}</p>}
+      {issue && <p role="status" className={styles.warning}>{issue.message} Reopen the assistant to retry.</p>}
       <div className={styles.content}>
         <AdminAssistant key={context.admin.id} clients={context.clients} historyOwnerId={context.admin.id} embedded visible={visible} />
       </div>

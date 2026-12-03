@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {isolatedDocument,outputCsv,validOutput,OUTPUT_ID} from "@/lib/assistant-output-format";
+import {validInteractiveReport} from "@/lib/interactive-report";
+import InteractiveReportFrame from "./interactive-report-frame";
 import styles from "./assistant-output-panel.module.css";
 const colors = ["#1765ca","#7c3aed","#059669","#d97706","#dc2626","#0891b2"];
 const valueText = n => n === null ? "Not available" : new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(n);
@@ -103,6 +105,7 @@ function OutputSkeleton({design}) {
 }
 function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimize,onMaximize,onRestore,onClose}) {
   const [output,setOutput]=useState(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
+  const [showData,setShowData]=useState(false);
   const card=useRef(null),dialog=useRef(null);
   useEffect(()=>{
     if(minimized||output?.id===id)return;
@@ -128,10 +131,11 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
   },[focusToken,output,minimized,expanded]);
   const title=output?.title||metadata?.title||"Saved dashboard block";
   const design=(output?.kind||metadata?.kind)==="html";
+  const interactive=output?.kind==="report"&&validInteractiveReport(output.content);
   const heading="dashboard-block-"+id;
   const header=full=><header className={styles.blockHeader}>
     <div className={styles.blockIdentity}><span className={styles.blockIcon}><ActionIcon name="chart"/></span>
-      <div><span className={styles.blockType}>{design?"Design preview":"Report & analytics"}</span><h4 id={heading+(full?"-expanded":"")}>{title}</h4></div></div>
+      <div><span className={styles.blockType}>{design?"Design preview":interactive?"Interactive report":"Report & analytics"}</span><h4 id={heading+(full?"-expanded":"")}>{title}</h4></div></div>
     <div className={styles.controls} role="group" aria-label={title+" controls"}>
       <button type="button" aria-label={(minimized?"Expand ":"Minimize ")+title} title={minimized?"Expand block":"Minimize block"} onClick={onMinimize}><ActionIcon name={minimized?"maximize":"minimize"}/></button>
       <button type="button" aria-label={(full?"Restore ":"Maximize ")+title} title={full?"Restore size":"Maximize block"} onClick={full?onRestore:onMaximize}><ActionIcon name={full?"restore":"maximize"}/></button>
@@ -142,7 +146,15 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
     {error?<div role="alert" className={styles.error}>{error} <button type="button" onClick={()=>{setError("");setRetry(v=>v+1);}}>Retry block</button></div>
       :!output?<OutputSkeleton design={design}/>
       :<>
-        {output.kind==="report"?<Report content={output.content} outputId={id}/>:<>
+        {output.kind==="report"?<>
+          {interactive&&<div className={styles.reportView} role="group" aria-label="Report view">
+            <button type="button" aria-pressed={!showData} onClick={()=>setShowData(false)}>Interactive view</button>
+            <button type="button" aria-pressed={showData} onClick={()=>setShowData(true)}>Data &amp; charts</button>
+          </div>}
+          {interactive&&!showData
+            ? <InteractiveReportFrame title={title} content={output.content} className={styles.interactiveFrame} />
+            : <Report content={output.content} outputId={id}/>}
+        </>:<>
           <p className={styles.hint}>Static design preview. Buttons and form fields are for display.</p>
           <iframe title={title+" \u2014 design preview"} className={styles.preview} sandbox="" referrerPolicy="no-referrer" srcDoc={isolatedDocument(output.content.html)}/>
           <details className={styles.source}><summary>View HTML</summary><pre><code>{output.content.html}</code></pre></details>
@@ -153,7 +165,7 @@ function DashboardBlock({base,id,metadata,minimized,expanded,focusToken,onMinimi
   </div>;
   return <>
     <article ref={card} tabIndex={-1} aria-labelledby={heading} data-output-id={id}
-      className={styles.block+((design||output?.content?.charts?.length>1)? " "+styles.wide:"")}>
+      className={styles.block+((design||interactive||output?.content?.charts?.length>1)? " "+styles.wide:"")}>
       {header(false)}
       {!minimized&&(expanded?<p className={styles.hint+" "+styles.expandedNote}>This block is open in the expanded view.</p>:body)}
       {minimized&&<p className={styles.minimizedNote}>Minimized <button type="button" onClick={onMinimize}>Expand block</button></p>}

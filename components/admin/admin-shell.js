@@ -15,7 +15,7 @@ export default function AdminShell({admin,active,title,description,children}) {
     window.addEventListener('resize',update);return()=>{observer?.disconnect();window.removeEventListener('resize',update);};},[]);
   return <div ref={shell} data-portal-ui="admin" className={`${styles.shell} ${theme.surface}`}><AdminSidebar admin={admin} active={active}/><div className={styles.main}>
     <header ref={header} className={styles.topbar}><div><p>AOC administration</p><h1>{title}</h1><span>{description}</span></div>
-      <div className={styles.topbarActions}><CompanyHolidays audience="admin" scopeKey={String(admin.id||admin.userId||"admin")}/><AdminAssistantDockButton/><span className={styles.secureBadge}>Authorized admin</span>
+      <div className={styles.topbarActions}><CompanyHolidays audience="admin" scopeKey={String(admin.id||admin.userId||"admin")}/><AdminAssistantDockButton onAssistantPage={active === "assistant"}/><span className={styles.secureBadge}>Authorized admin</span>
         <div onClickCapture={event=>{if(dirty && !window.confirm("Sign out and discard unsaved admin edits?")){event.preventDefault();event.stopPropagation();}}}>
           <SignOutButton className={styles.signOut}/></div></div></header>
     <main className={styles.content}>{children}</main>

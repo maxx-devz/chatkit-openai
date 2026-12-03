@@ -17,7 +17,7 @@ export function WidgetText({text}) {
   for(const mention of mentions){parts.push(text.slice(offset,mention.start));parts.push(<mark className={styles.mention} key={mention.start}>{mention.text}</mark>);offset=mention.end;}
   parts.push(text.slice(offset));return parts;
 }
-export default function AdminAssistantComposer({value,onChange,onSend,busy,disabled=false,provider}) {
+export default function AdminAssistantComposer({value,onChange,onSend,onStop,busy,disabled=false,provider}) {
   const [menu,setMenu]=useState(""),[query,setQuery]=useState(null),[active,setActive]=useState(0);
   const [files,setFiles]=useState([]),[error,setError]=useState("");
   const root=useRef(null),textarea=useRef(null),mirror=useRef(null),plus=useRef(null),fileInput=useRef(null),popup=useRef(null);
@@ -102,9 +102,15 @@ export default function AdminAssistantComposer({value,onChange,onSend,busy,disab
             onClick={()=>setMenu(menu==="widgets"?"":"widgets")}>{selected?<WidgetIcon name={selected.icon}/>:<span className={styles.widgetAt} aria-hidden="true">@</span>}<span>{selected?selected.label:"Widgets"}</span></button>
         </div>
         <div className={styles.sendTools}><span className={styles.keyboardHint} aria-hidden="true"><kbd>Enter ↵</kbd></span>
-          <button className={styles.send} type="submit" disabled={busy||disabled||!value.trim()} aria-label={busy?"Thinking...":"Ask assistant"} title={busy?"Thinking...":"Send message"} aria-busy={busy}>
-            {busy?<span className={styles.spinner} aria-hidden="true"/>:<WidgetIcon name="send"/>}
-          </button>
+          {busy ? (
+            <button className={styles.send} type="button" onClick={() => { onStop(); requestAnimationFrame(() => textarea.current?.focus()); }} aria-label="Stop response" title="Stop response">
+              <span className={styles.stopIcon} aria-hidden="true" />
+            </button>
+          ) : (
+            <button className={styles.send} type="submit" disabled={disabled || !value.trim()} aria-label="Ask assistant" title="Send message">
+              <WidgetIcon name="send" />
+            </button>
+          )}
         </div>
       </div>
       <p className={styles.srOnly} id={hintId}>Use the plus button for attachments, or type @ to choose a widget. Enter sends your message. Shift+Enter starts a new line.</p>
