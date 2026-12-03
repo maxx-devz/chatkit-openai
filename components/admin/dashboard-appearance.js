@@ -94,7 +94,7 @@ export default function DashboardAppearance({initialData,initialClientId=""}){
       <div className={styles.previewStage}><div className={styles.previewWidth} style={{maxWidth:devices.find(item=>item.id===device).width}}>
         <DashboardSummary layout={selected} model={DASHBOARD_PREVIEW} preview/>
       </div></div>
-      <p className={styles.previewHint}>The preview adapts to the available width; open the client dashboard to see the layout with live Hubstaff values.</p>
+      <p className={styles.previewHint}>{selected==="classic"?"Classic is a schematic preview of the existing three-card layout. ":""}The preview adapts to the available width; open the client dashboard to see the layout with live Hubstaff values.</p>
     </section>
   </div>;
 }
