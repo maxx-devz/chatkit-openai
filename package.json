@@ -28,6 +28,7 @@
     "library:migrate": "node --env-file=.env.local scripts/migrate-library.mjs",
     "builder:migrate": "node --env-file=.env.local scripts/migrate-builder.mjs",
     "dashboard-appearance:migrate": "node --env-file=.env.local scripts/migrate-client-dashboard-appearance.mjs",
+    "test:dashboard-appearance": "node --test tests/client-dashboard-appearance.test.mjs tests/client-dashboard-settings.test.mjs",
     "usage:migrate": "node --env-file=.env.local scripts/migrate-usage.mjs",
     "usage-controls:migrate": "node --env-file=.env.local scripts/migrate-ai-usage-controls.mjs",
     "ai-costs:migrate": "node --env-file=.env.local scripts/migrate-ai-costs.mjs",
