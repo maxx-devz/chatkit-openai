@@ -42,10 +42,10 @@ function Meter({budget,segmented=false,ring=false}){
       :<span className={styles.track}><i style={{width:(value??0)+"%"}}/></span>}
   </div>;
 }
-function BudgetDetails({budget}){
+function BudgetDetails({budget,showPercent=true}){
   return <div className={styles.budgetDetails}>
     <span>{dashboardAmount(budget.spent,budget)} <small>used</small></span>
-    <span>{budget.percent===null?"Utilization unavailable":pct(budget.percent)+" used"}</span>
+    {showPercent&&<span>{budget.percent===null?"Utilization unavailable":pct(budget.percent)+" used"}</span>}
   </div>;
 }
 function TimeDetail({time}){
@@ -55,23 +55,24 @@ function BudgetCard({model,layout}){
   const {budget,time}=model;
   const allocationLabel=["monthly","weekly"].includes(budget.recurrence)?budget.recurrence+" allocation":"budget allocation";
   const label=budget.kind==="money"?"Budget remaining":"Hours remaining";
+  const nonRecurring=["never","none"].includes(budget.recurrence);
   return <article className={styles.budget} aria-label={label}>
-    <Header label={layout==="action"?"Monthly budget balance":layout==="donut"?"Budget overview":layout==="dark"?"Available balance":label} icon="wallet" tone="blue"/>
+    <Header label={layout==="action"?(budget.recurrence==="monthly"?"Monthly budget balance":"Budget balance"):layout==="donut"?"Budget overview":layout==="dark"?(budget.kind==="money"?"Available balance":label):label} icon="wallet" tone="blue"/>
     <div className={styles.budgetMain}>
       {(layout==="donut"||layout==="dark")&&<Meter budget={budget} ring/>}
       <div className={styles.budgetCopy}>
         {layout==="donut"&&<p className={styles.muted}>{label}</p>}
         <MetricValue value={dashboardAmount(budget.remaining,budget)}/>
         <p className={styles.muted}>{budget.limit===null?"Allocation unavailable":"of "+dashboardAmount(budget.limit,budget)+" "+allocationLabel}</p>
-        {layout==="bento"&&<p className={styles.balanceHint}>{budget.percent===null?"Budget utilization unavailable":pct(Math.max(0,100-budget.percent))+" of budget unspent"}</p>}
+        {layout==="bento"&&<p className={styles.balanceHint}>{budget.availablePercent===null?"Balance percentage unavailable":pct(budget.availablePercent)+" of allocation available"}</p>}
         {(layout==="bento"||layout==="action")&&<Meter budget={budget} segmented={layout==="bento"}/>}
-        {layout!=="action"&&layout!=="compact"&&layout!=="classic"&&<BudgetDetails budget={budget}/>}
+        {layout!=="action"&&layout!=="compact"&&layout!=="classic"&&<BudgetDetails budget={budget} showPercent={layout==="bento"}/>}
       </div>
     </div>
     {layout==="action"&&<dl className={styles.ledger}>
       <div><dt>Budget used</dt><dd>{dashboardAmount(budget.spent,budget)}</dd></div>
       <div><dt>Utilization</dt><dd>{budget.percent===null?"Unavailable":pct(budget.percent)+" used"}</dd></div>
-      <div><dt>Next budget reset</dt><dd>{budget.reset||"Not confirmed"}</dd></div>
+      <div><dt>Next budget reset</dt><dd>{nonRecurring?"Non-recurring":budget.reset||"Not confirmed"}</dd></div>
     </dl>}
     {(layout==="donut"||layout==="dark")&&budget.kind==="money"&&<TimeDetail time={time}/>}
   </article>;
@@ -111,7 +112,7 @@ function EstimateCard({time}){
 export default function DashboardSummary({layout:requested,model,preview=false}){
   const layout=dashboardStyle(requested),[title,description]=titles[layout],{budget}=model;
   return <div className={styles.host} data-dashboard-style={layout}>
-    <section className={styles.summary} data-layout={layout} aria-label={title}>
+    <div className={styles.summary} data-layout={layout}>
       <header className={styles.header}>
         <div><h2>{title}</h2><p>{description}</p></div>
         <span className={styles.period}><Icon name="calendar"/>{budget.range}</span>
@@ -131,8 +132,8 @@ export default function DashboardSummary({layout:requested,model,preview=false})
         </div>}
       </div>
       <footer className={styles.footer}><span>{model.trackedLabel}</span>
-        <span>{layout!=="action"&&budget.reset?"Next reset: "+budget.reset:budget.reset?"Budget period shown above":"Next reset not confirmed"}</span>
+        {layout!=="action"&&<span>{["never","none"].includes(budget.recurrence)?"Non-recurring budget":budget.reset?"Next reset: "+budget.reset:"Next reset not confirmed"}</span>}
       </footer>
-    </section>
+    </div>
   </div>;
 }
