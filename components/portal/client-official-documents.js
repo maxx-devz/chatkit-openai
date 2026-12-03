@@ -57,17 +57,6 @@ function ClientDocument({ item }) {
             </button>
           )}
 
-          {item.canView && (
-            <a href={item.viewUrl} target="_blank" rel="noreferrer">
-              {item.viewLabel ||
-                documentOpenLabel({
-                  delivery: item.delivery,
-                  mimeType: item.mimeType,
-                  filename: item.title,
-                })}
-            </a>
-          )}
-
           {item.downloadUrl && (
             <a href={item.downloadUrl}>Download</a>
           )}

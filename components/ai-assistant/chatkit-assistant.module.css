@@ -70,7 +70,7 @@
 .conversationState { display: grid; gap: 7px; padding: 11px 7px; color: #8091a4; font-size: 9px; line-height: 1.45; }
 .conversationState button { justify-self: start; }
 .sidebarError { padding: 8px 5px; color: #a54747; font-size: 9px; line-height: 1.4; }
-.conversationNote { margin-top: auto; padding: 10px 4px 2px; color: #95a3b1; font-size: 8px; line-height: 1.4; }
+.conversationNote { margin-top: auto; padding: 10px 4px 2px; color: #95a3b1; font-size: 12px; line-height: 1.4; }
 .archive { height: 100%; overflow: auto; padding: 18px 24px; }
 .archiveNote { margin: 0 0 16px; color: #64748b; font-size: 12px; line-height: 1.6; }
 .threadList { margin: 0; padding: 0; list-style: none; }
