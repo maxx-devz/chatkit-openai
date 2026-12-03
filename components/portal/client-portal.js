@@ -18,6 +18,8 @@ import { PORTAL_CONFIG } from "@/config/portal";
 import { CLIENT_PERMISSIONS } from "@/lib/client-permissions";
 import styles from "./client-portal.module.css";
 import theme from "@/components/portal-ui/portal-theme.module.css";
+import {databasePool} from "@/lib/database";
+import {readClientDashboardStyle} from "@/lib/client-dashboard-settings";
 import CompanyHolidays from "@/components/holidays/company-holidays";
 import HeaderCredits from "@/components/credits/header-credits";
 import PortalPageSearch from "./portal-page-search";
@@ -142,7 +144,7 @@ function MobileNavigation({ portal }) {
   </details>;
 }
 
-export default function ClientPortal({ portalContext, requestedView, initialWebsite, connectionResult, initialDocumentResult, standalonePage, children }) {
+export default async function ClientPortal({ portalContext, requestedView, initialWebsite, connectionResult, initialDocumentResult, standalonePage, children }) {
   const portal = {
     ...PORTAL_CONFIG,
     clientName: portalContext.client.name,
@@ -161,6 +163,7 @@ export default function ClientPortal({ portalContext, requestedView, initialWebs
     `What was completed this month for ${portal.clientName}?`,
   ];
   const canUseAi = portal.permissions.includes(CLIENT_PERMISSIONS.AI_USE);
+  const dashboardStyle=portal.view==="dashboard"?await readClientDashboardStyle(databasePool,portalContext.client.id):"classic";
 
   return (
     <div className={`${styles.portalShell} ${theme.surface}`}>
@@ -176,8 +179,8 @@ export default function ClientPortal({ portalContext, requestedView, initialWebs
               <p>{portal.clientName} · your client workspace</p>
             </header>}
             {children}
-            {portal.view === "dashboard" && <section className={styles.metrics} aria-label="Account overview">
-              <HubstaffMetrics />
+            {portal.view === "dashboard" && <section className={dashboardStyle==="classic"?styles.metrics:styles.styledOverview} aria-label="Account overview">
+              <HubstaffMetrics layout={dashboardStyle} />
             </section>}
             {portal.view === "dashboard" && portal.permissions.includes(CLIENT_PERMISSIONS.DOCUMENTS_READ) && <ClientOfficialDocuments key={`official-summary:${portalContext.client.id}`} clientId={portalContext.client.id} summary/>}
 
